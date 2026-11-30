@@ -2,12 +2,13 @@
 
 from uuid import uuid4
 
-from sqlalchemy import exists, or_, select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.classification import Classification
 from app.core.principal import AuthenticatedPrincipal
-from app.db.models import Document, DocumentPermission
+from app.db.models import Document, DocumentPermission, DocumentUserPermission
 
 
 class DocumentServiceError(RuntimeError):
@@ -25,6 +26,7 @@ def create_document_metadata(
     name: str,
     content_type: str | None,
     storage_key: str | None = None,
+    classification: Classification = Classification.CONFIDENTIAL,
 ) -> Document:
     """Stage metadata in the caller's transaction and load database defaults."""
 
@@ -33,6 +35,7 @@ def create_document_metadata(
         tenant_id=principal.tenant_id,
         owner_user_id=principal.user.id,
         name=name,
+        classification=classification,
         content_type=content_type,
         storage_key=storage_key or f"pending/{uuid4()}",
     )
@@ -45,7 +48,7 @@ def create_document_metadata(
 def list_accessible_documents(
     session: Session, principal: AuthenticatedPrincipal
 ) -> list[Document]:
-    """List only documents owned by or granted to the current tenant user."""
+    """List tenant documents accessible by classification or read grant."""
 
     _validate_principal_scope(principal)
     try:
@@ -86,14 +89,26 @@ def get_accessible_document(
 
 
 def _document_access_condition(principal: AuthenticatedPrincipal):
-    """Build an owner-or-current-role access condition within one tenant."""
+    """Evaluate classification and additive grants inside the caller's tenant."""
 
-    owner_condition = Document.owner_user_id == principal.user.id
+    visibility = or_(
+        exists().where(
+            DocumentUserPermission.tenant_id == principal.tenant_id,
+            DocumentUserPermission.document_id == Document.id,
+            DocumentUserPermission.user_id == principal.user.id,
+            DocumentUserPermission.permission == "read",
+        ),
+        Document.classification == Classification.PUBLIC,
+        and_(
+            Document.classification == Classification.CONFIDENTIAL,
+            Document.owner_user_id == principal.user.id,
+        ),
+    )
     role_ids = [
         role.id for role in principal.roles if role.tenant_id == principal.tenant_id
     ]
     if not role_ids:
-        return owner_condition
+        return visibility
 
     role_permission_exists = exists().where(
         DocumentPermission.tenant_id == principal.tenant_id,
@@ -101,7 +116,11 @@ def _document_access_condition(principal: AuthenticatedPrincipal):
         DocumentPermission.role_id.in_(role_ids),
         DocumentPermission.permission == "read",
     )
-    return or_(owner_condition, role_permission_exists)
+    return or_(
+        visibility,
+        Document.classification == Classification.INTERNAL,
+        role_permission_exists,
+    )
 
 
 def _validate_principal_scope(principal: AuthenticatedPrincipal) -> None:

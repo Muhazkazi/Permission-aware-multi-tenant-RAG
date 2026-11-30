@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -22,11 +22,13 @@ class AuditEntry(BaseModel):
     outcome: str
     chunk_ids: list[str]
     model: str | None
+    query_text: str | None
 
 
 @router.get("/documents/{document_id}")
 def document_access(
     document_id: str,
+    response: Response,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_role("admin"))],
     session: Annotated[Session, Depends(get_db_session)],
     days: Annotated[int, Query(ge=1, le=365)] = 30,
@@ -82,8 +84,10 @@ def document_access(
                 outcome=row.outcome,
                 chunk_ids=chunks,
                 model=details.get("model"),
+                query_text=row.query_text,
             )
         )
         if len(result) == limit:
             break
+    response.headers["Cache-Control"] = "no-store"
     return result

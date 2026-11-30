@@ -3,7 +3,7 @@
 from secrets import token_urlsafe
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.core.config import Settings, get_settings
 from app.db.models import (
@@ -48,6 +48,13 @@ def test_seed_rerun_preserves_records_and_vectors(demo):
     again = prepare(rt, seed=True)
     assert again.entries == corpus.entries
     with rt.sessions() as session:
+        assert dict(
+            session.execute(
+                select(Document.classification, func.count()).group_by(
+                    Document.classification
+                )
+            ).all()
+        ) == {"public": 2, "internal": 2, "confidential": 2}
         for model, expected in [
             (Tenant, 2),
             (User, 6),
@@ -72,7 +79,31 @@ def test_staging_guard_rejects_application_database_before_io(monkeypatch):
     monkeypatch.setattr(demo_runtime, "get_settings", lambda: config)
     monkeypatch.setenv("DEMO_PASSWORD_KEY", token_urlsafe(32))
     monkeypatch.setattr(demo_runtime.httpx, "Client", pytest.fail)
-    monkeypatch.setattr(demo_runtime, "create_engine", pytest.fail)
+    monkeypatch.setattr(demo_runtime, "create_database_engine", pytest.fail)
     with pytest.raises(ValueError, match="Staging demo targets"):
         with demo_runtime.staging_runtime("http://127.0.0.1:18000"):
             pytest.fail("application database accepted")
+
+
+def test_seed_upgrades_existing_demo_documents():
+    with local_runtime() as rt:
+        first = prepare(rt, seed=True)
+        # Simulate a corpus immediately after the migration backfilled SQL.
+        with rt.sessions.begin() as session:
+            session.execute(update(Document).values(classification="confidential"))
+        points, _ = rt.store.client.scroll(rt.store.collection)
+        rt.store.client.set_payload(
+            rt.store.collection,
+            {"classification": "restricted"},
+            [p.id for p in points],
+            wait=True,
+        )
+        upgraded = prepare(rt, seed=True)
+        assert upgraded.entries == first.entries
+        levels = {e.document_id: e.source.classification for e in upgraded.entries}
+        points, _ = rt.store.client.scroll(rt.store.collection)
+        assert len(points) == 8
+        assert all(
+            p.payload["classification"] == levels[p.payload["document_id"]]
+            for p in points
+        )

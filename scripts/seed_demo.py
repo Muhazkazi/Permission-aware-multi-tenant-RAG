@@ -8,11 +8,12 @@ from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import select
 
+from app.core.classification import Classification
 from app.core.config import get_settings
 from app.core.passwords import hash_password
 from app.db.models import Document, Role, Tenant, User, UserRole
 from app.services.chunking import chunk_text
-from app.services.document_acl import change_read_grant
+from app.services.document_acl import change_classification, change_read_grant
 from scripts.demo_runtime import Runtime, runtime
 
 COMPANIES = {"acme": "Acme Corp", "globex": "Globex Inc"}
@@ -33,6 +34,7 @@ def role_id(company, persona):
 class Source:
     company: str
     tier: str
+    classification: Classification
     owner: str
     grants: tuple[str, ...]
     text: str
@@ -66,6 +68,7 @@ def sources(company):
         Source(
             company,
             "policy",
+            Classification.PUBLIC,
             "employee",
             ("hr", "admin"),
             f"The visitor policy requires check-in at {policy}. "
@@ -75,6 +78,7 @@ def sources(company):
         Source(
             company,
             "runbook",
+            Classification.INTERNAL,
             "admin",
             ("employee",),
             f"The recovery runbook uses {runbook}. Route incident tickets to {queue}.",
@@ -83,6 +87,7 @@ def sources(company):
         Source(
             company,
             "salary",
+            Classification.CONFIDENTIAL,
             "admin",
             ("hr",),
             f"The salary band for {band} is USD {salary}. "
@@ -191,6 +196,7 @@ def prepare(rt: Runtime, *, seed: bool) -> Corpus:
                     headers={
                         **corpus.headers(company, source.owner),
                         "X-Filename": filename,
+                        "X-Classification": source.classification,
                         "Content-Type": "text/plain",
                     },
                 )
@@ -212,9 +218,19 @@ def prepare(rt: Runtime, *, seed: bool) -> Corpus:
                         "Existing corpus document differs from its specification."
                     )
                 entry = Entry(source, doc.id, tuple(c.id for c in chunks))
+                needs_reclassification = doc.classification != source.classification
             if seed:
+                if needs_reclassification:
+                    with rt.sessions() as session:
+                        change_classification(
+                            session, rt.store, tenant_id=stable_id(company, "tenant"),
+                            document_id=entry.document_id,
+                            classification=source.classification,
+                        )
                 for persona in source.grants:
                     set_grant(rt, entry, persona, True)
+            elif needs_reclassification:
+                raise ValueError("Re-run the demo seed to apply classifications.")
             corpus.entries.append(entry)
     return corpus
 

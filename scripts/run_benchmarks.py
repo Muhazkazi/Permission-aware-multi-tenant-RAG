@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from collections import Counter
 from dataclasses import dataclass
 from math import ceil
 from time import perf_counter_ns
@@ -28,7 +29,7 @@ CASES = (
 def expected(corpus, company, persona, revoked=None):
     visible_tiers = {
         "employee": {"policy", "runbook"},
-        "hr": {"policy", "salary"},
+        "hr": {"policy", "runbook", "salary"},
         "admin": {"policy", "runbook", "salary"},
     }
     return [
@@ -213,6 +214,9 @@ def benchmark(rt, corpus, samples):
         revocations[company] = None if any(o.leaked for o in after) else round(ms, 3)
     return {
         "adversarial_requests": len(observations),
+        "documents_by_classification": dict(
+            Counter(entry.source.classification for entry in corpus.entries)
+        ),
         "leaking_responses": sum(o.leaked for o in observations),
         "latency_pairs": samples,
         **latency(rt, corpus, samples),

@@ -12,13 +12,17 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
 from app.db.base import Base
-from app.db.session import create_session_factory, get_db_session
+from app.db.session import (
+    create_database_engine,
+    create_session_factory,
+    get_db_session,
+)
 from app.services.embeddings import Embeddings, get_embeddings, local_embeddings
 from app.services.llm import LocalProvider, get_provider
 from app.services.vector_store import VectorStore, get_vector_store
@@ -55,7 +59,7 @@ def local_runtime():
             get_settings.cache_clear()
             from app.main import app
 
-            engine = create_engine(db_url)
+            engine = create_database_engine(db_url)
 
             @event.listens_for(engine, "connect")
             def enable_fk(connection, _):
@@ -128,7 +132,7 @@ def staging_runtime(base_url):
         health.raise_for_status()
         if health.json().get("environment") != "staging":
             raise ValueError("API did not identify itself as staging.")
-        engine = create_engine(db_url, hide_parameters=True)
+        engine = create_database_engine(db_url)
         try:
             with engine.connect() as lock:
                 if lock.scalar(text("SELECT GET_LOCK('rag_demo_evaluation', 0)")) != 1:

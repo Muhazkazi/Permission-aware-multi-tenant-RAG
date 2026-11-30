@@ -12,7 +12,9 @@ def main() -> None:
     parser.add_argument("operation", choices=["grant", "revoke"])
     parser.add_argument("--tenant", required=True)
     parser.add_argument("--document", required=True)
-    parser.add_argument("--role", required=True)
+    recipient = parser.add_mutually_exclusive_group(required=True)
+    recipient.add_argument("--role")
+    recipient.add_argument("--user")
     args = parser.parse_args()
     try:
         with get_session_factory()() as session:
@@ -22,6 +24,7 @@ def main() -> None:
                 tenant_id=args.tenant,
                 document_id=args.document,
                 role_id=args.role,
+                user_id=args.user,
                 grant=args.operation == "grant",
             )
     except AclSyncPending as exc:

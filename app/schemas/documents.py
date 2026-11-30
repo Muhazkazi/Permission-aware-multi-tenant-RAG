@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.classification import Classification
 from app.db.models import Document
 
 
@@ -12,6 +13,7 @@ class CreateDocumentRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     content_type: str | None = Field(default=None, max_length=255)
+    classification: Classification = Classification.CONFIDENTIAL
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -22,6 +24,7 @@ class DocumentResponse(BaseModel):
     document_id: str
     name: str
     content_type: str | None
+    classification: Classification
     created_at: datetime
     updated_at: datetime
 
@@ -33,6 +36,7 @@ class DocumentResponse(BaseModel):
             document_id=document.id,
             name=document.name,
             content_type=document.content_type,
+            classification=document.classification,
             created_at=document.created_at,
             updated_at=document.updated_at,
         )

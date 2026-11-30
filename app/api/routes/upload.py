@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_current_tenant_principal
+from app.core.classification import Classification
 from app.core.config import Settings, get_settings
 from app.core.principal import AuthenticatedPrincipal
 from app.core.upload_events import correlation_id, upload_event
@@ -86,6 +87,7 @@ async def upload_document(
     store: Annotated[VectorStore, Depends(get_vector_store)],
     encoder: Annotated[Embeddings, Depends(get_embeddings)],
     x_filename: Annotated[str, Header(min_length=1, max_length=255)],
+    x_classification: Annotated[Classification, Header()] = Classification.CONFIDENTIAL,
 ) -> DocumentResponse:
     filename = PureWindowsPath(x_filename)
     if (
@@ -124,6 +126,7 @@ async def upload_document(
                 bytes(data),
                 store,
                 encoder,
+                x_classification,
             )
         except InvalidDocument:
             raise HTTPException(

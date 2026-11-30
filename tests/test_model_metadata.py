@@ -1,10 +1,44 @@
 """Offline tests for ORM metadata and tenant-isolation constraints."""
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, UniqueConstraint
+import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKeyConstraint,
+    UniqueConstraint,
+    create_engine,
+)
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import configure_mappers
 
 import app.db.models  # noqa: F401
 from app.db.base import Base
+
+
+def test_classification_migration_protects_existing_documents():
+    revisions = ScriptDirectory.from_config(Config("alembic.ini"))
+    revision = revisions.get_revision("20261130_0004")
+    assert revision.down_revision == "20261125_0003"
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE documents (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("INSERT INTO documents (id) VALUES (1)")
+        with Operations.context(MigrationContext.configure(connection)):
+            revision.module.upgrade()
+        assert (
+            connection.exec_driver_sql(
+                "SELECT classification FROM documents WHERE id = 1"
+            ).scalar_one()
+            == "confidential"
+        )
+        for invalid in (None, "PUBLIC", "unknown"):
+            with pytest.raises(IntegrityError):
+                connection.exec_driver_sql(
+                    "UPDATE documents SET classification = ?", (invalid,)
+                )
 
 
 def _constraint_names(
@@ -34,6 +68,7 @@ def test_all_application_models_are_registered_with_metadata() -> None:
     assert set(Base.metadata.tables) == {
         "document_chunks",
         "document_permissions",
+        "document_user_permissions",
         "documents",
         "retrieval_audit_logs",
         "roles",
@@ -75,6 +110,13 @@ def test_tenant_scoped_uniqueness_and_cross_tenant_foreign_keys_exist() -> None:
     assert "fk_document_permissions_tenant_role" in _constraint_names(
         "document_permissions", ForeignKeyConstraint
     )
+    assert {
+        "fk_document_user_permissions_tenant_document",
+        "fk_document_user_permissions_tenant_user",
+    } <= _constraint_names("document_user_permissions", ForeignKeyConstraint)
+    assert "uq_document_user_permissions_tenant_document_user" in _constraint_names(
+        "document_user_permissions", UniqueConstraint
+    )
     assert "fk_document_chunks_tenant_document" in _constraint_names(
         "document_chunks", ForeignKeyConstraint
     )
@@ -102,6 +144,7 @@ def test_indexes_and_security_columns_are_present() -> None:
     for table_name in {
         "document_chunks",
         "document_permissions",
+        "document_user_permissions",
         "documents",
         "retrieval_audit_logs",
         "roles",

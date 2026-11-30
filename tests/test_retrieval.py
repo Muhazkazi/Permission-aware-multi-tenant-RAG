@@ -72,6 +72,51 @@ def test_ingestion_guard(vector_store, field, missing):
     assert not vector_store.client.collection_exists(vector_store.collection)
 
 
+def _chunk_for(document, index):
+    return DocumentChunk(
+        id=str(uuid4()),
+        qdrant_point_id=str(uuid4()),
+        tenant_id=document.tenant_id,
+        document_id=document.id,
+        chunk_index=index,
+        chunk_text=f"Chunk {index}",
+    )
+
+
+@pytest.mark.parametrize("tenant_id", [None, "", "   "])
+def test_upsert_rejects_missing_document_tenant_before_creating_collection(
+    vector_store, tenant_id
+):
+    document = Document(id="doc", tenant_id=tenant_id, owner_user_id="owner")
+    # The chunk agrees with its parent, so a mismatch cannot mask a missing tenant.
+    with pytest.raises(ValueError, match="Missing document scope"):
+        vector_store.upsert_document(
+            document,
+            [_chunk_for(document, 0)],
+            local_embeddings(vector_store.dimension),
+        )
+    assert not vector_store.client.collection_exists(vector_store.collection)
+
+
+@pytest.mark.parametrize("field", ["tenant_id", "document_id"])
+def test_mismatched_chunk_prevents_all_batches_from_being_written(vector_store, field):
+    document = Document(id="doc", tenant_id="tenant", owner_user_id="owner")
+    # Put the invalid chunk after a full 64-point batch of valid chunks.
+    chunks = [_chunk_for(document, index) for index in range(65)]
+    setattr(chunks[-1], field, "other")
+    vector_store.ensure_collection()
+
+    with patch.object(
+        vector_store.client, "upsert", wraps=vector_store.client.upsert
+    ) as upsert:
+        with pytest.raises(ValueError, match="Invalid chunk scope"):
+            vector_store.upsert_document(
+                document, chunks, local_embeddings(vector_store.dimension)
+            )
+        upsert.assert_not_called()
+    assert vector_store.client.count(vector_store.collection, exact=True).count == 0
+
+
 def test_embeddings():
     encoder = local_embeddings(32)
     assert encoder.embed("same text") == local_embeddings(32).embed("same text")
@@ -113,7 +158,15 @@ def test_cross_tenant_filter_and_safe_results(authorized, sessions, vector_store
     scope = call.call_args.kwargs["query_filter"]
     with sessions() as session:
         assert scope.must[0].match.value == session.get_one(User, user_b).tenant_id
-        assert scope.should[0].match.value == user_b
+        assert {c.key: c.match.value for c in scope.should[0].must} == {
+            "allowed_users": user_b,
+            "classification": "confidential",
+        }
+        assert {c.key: c.match.value for c in scope.should[1].must} == {
+            "allowed_users": user_b,
+            "classification": "internal",
+            "user_acl_version": 2,
+        }
         log = session.scalars(
             select(RetrievalAuditLog).where(RetrievalAuditLog.user_id == user_b)
         ).one()
@@ -141,7 +194,7 @@ def test_current_role_grant_and_revocation(
     points, _ = vector_store.client.scroll(vector_store.collection)
     payload = points[0].payload
     assert payload["allowed_roles"] == [role.id]
-    assert payload["classification"] == "restricted"
+    assert payload["classification"] == "confidential"
     assert payload["tenant_id"] == credentials["tenant_id"]
     assert "chunk_text" not in payload
     # Keep a visible document so the next search really executes in Qdrant.

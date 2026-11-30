@@ -22,8 +22,10 @@ assert "site-packages" in Path(pdf_worker.__file__).parts
 os.chdir("/app")
 assert (
     ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
-    == "20261125_0003"
+    == "20261130_0006"
 )
+for module in ("scripts.change_read_grant", "scripts.change_classification"):
+    subprocess.run([sys.executable, "-m", module, "--help"], check=True)
 subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
 
 writer = PdfWriter()

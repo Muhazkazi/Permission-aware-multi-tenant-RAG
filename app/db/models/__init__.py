@@ -8,6 +8,7 @@ from app.db.models.audit_log import RetrievalAuditLog
 from app.db.models.document import Document
 from app.db.models.document_chunk import DocumentChunk
 from app.db.models.document_permission import DocumentPermission
+from app.db.models.document_user_permission import DocumentUserPermission
 from app.db.models.role import Role
 from app.db.models.tenant import Tenant
 from app.db.models.user import User
@@ -17,6 +18,7 @@ __all__ = [
     "Document",
     "DocumentChunk",
     "DocumentPermission",
+    "DocumentUserPermission",
     "RetrievalAuditLog",
     "Role",
     "Tenant",

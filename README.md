@@ -9,7 +9,7 @@ search, and grounded answers with citations to authorized documents.
 flowchart LR
     JWT[Verify bearer JWT] --> Roles[Load active user and roles from SQL]
     Roles --> ACL[SQL document allowlist]
-    ACL --> Q[Qdrant pre-filter by tenant, document and owner or role]
+    ACL --> Q[Qdrant pre-filter by tenant, document, classification and ACL]
     Q --> SQL[Hydrate authorized chunk IDs and text from SQL]
     SQL --> Audit[Commit retrieval audit]
     Audit -->|commit succeeds| LLM[Generate using verified text]
@@ -20,21 +20,22 @@ flowchart LR
 ## Benchmark & Security Results
 
 The local evaluation uses two fictional tenants, six authenticated personas,
-six TXT uploads and eight indexed chunks. The employee can read the policy and
-runbook, HR can read the policy and salary sheet, and the admin can read all
-three through ownership or grants. Each salary sheet spans two chunks. One
+six TXT uploads and eight indexed chunks. Each tenant has a public policy,
+an internal runbook and a confidential salary sheet. The employee can read
+the first two (two chunks). HR and the admin can read all three (four chunks)
+through their current roles, the HR salary grant or ownership. One
 complete run on Windows produced these results.
 
 | Metric | Verified local result |
 |---|---:|
 | Adversarial requests across search and RAG | 100 |
 | Responses containing a forbidden document ID, chunk ID or restricted text marker | 0 |
-| Raw vector search, p50 / p95 | 0.705 / 1.077 ms |
-| ACL-filtered vector search, p50 / p95 | 1.488 / 1.969 ms |
-| Paired filtering overhead, p50 / p95 | 0.721 / 1.365 ms |
-| Full authenticated and audited search, p50 / p95 | 26.217 / 29.116 ms |
-| Full search minus paired raw search, p50 / p95 | 25.413 / 28.208 ms |
-| Revoke call to first blocked search response, Acme / Globex | 54.358 / 48.770 ms |
+| Raw vector search, p50 / p95 | 0.512 / 0.903 ms |
+| ACL-filtered vector search, p50 / p95 | 1.152 / 2.011 ms |
+| Paired filtering overhead, p50 / p95 | 0.677 / 1.378 ms |
+| Full authenticated and audited search, p50 / p95 | 21.337 / 28.787 ms |
+| Full search minus paired raw search, p50 / p95 | 20.842 / 28.232 ms |
+| Revoke call to first blocked search response, Acme / Globex | 48.017 / 33.499 ms |
 
 The matrix covers eight cases for each persona on both endpoints, plus four
 post-revocation requests. It checks the complete response for restricted text
@@ -180,16 +181,28 @@ can still vary, and the API currently has no login rate limiting.
 ## Document metadata endpoints
 
 `POST /documents` creates a metadata record owned by the authenticated user.
-`GET /documents` and `GET /documents/{document_id}` return only documents the
-authenticated user owns or can read through an existing role-based permission.
+Use the optional JSON field `classification` at creation or the optional
+`X-Classification` header on upload. Both default to `confidential` and reject
+unknown values with 422. Document metadata includes the stored classification.
+Listing, reading, search and RAG use the same rules for active users:
+
+| Classification | Readers inside the document's tenant |
+|---|---|
+| `public` | Any active user, including users without roles |
+| `internal` | Users with a current tenant role or a direct user grant |
+| `confidential` | The owner or users with a direct or role-based read grant |
+
+Direct user grants and role read grants add access at every level. A roleless
+owner can read their confidential documents and needs a direct grant to read
+their internal documents. Every level requires membership in the document's tenant.
+
 Responses never expose storage keys or file contents. Creation prepares response
 fields before commit. A lost commit acknowledgement or HTTP response can still
 leave the caller uncertain whether creation succeeded. Repeating a POST can
 create another metadata record.
 
-Trusted operators administer role-based read grants with the maintenance command
-described below. The tenant admin role grants access to audit queries. Document
-reads still require ownership or a role grant.
+Trusted operators administer read grants with the maintenance command
+described below. The tenant admin role grants access to audit queries.
 
 ## Upload and chunking
 
@@ -271,14 +284,20 @@ of up to 20 chunks, with score, text, IDs, index, document name and media type.
 Blank queries and extra body fields return 422. Query parameters cannot set identity.
 
 MySQL authorizes candidate documents on every request. Qdrant requires the tenant
-and an authorized document ID, plus a match on the owner user ID or a current
-member role ID. When an authorized document has newly granted access missing
+and an authorized document ID, plus a match on tenant visibility, confidential
+ownership or an explicit user or role grant. When an authorized document has access missing
 from its indexed ACL, the search refreshes its snapshot before ranking. A
 revoked grant is excluded immediately by the SQL-derived candidate list.
-Classification is `restricted` for every document: the schema defines owner
-access and role read grants only. Text and display metadata come from authorized
-SQL records, in vector rank order. The API records the query hash, outcome and
-returned chunk IDs in the existing audit table before releasing results.
+Older vector payloads with `restricted` receive no classification-based access.
+Search repairs stale payloads when needed for an authorized reader.
+After vector search, both search and RAG open a new SQL transaction so changes
+committed during ranking are visible. An independent Python check uses current
+account status, memberships, document classification, ownership and read grants.
+Only verified tenant chunks are loaded as text, in vector rank order. Each
+discarded hit produces an ERROR security event correlated with the audit row
+by request ID. The audit records the validated query text, SHA-256 hash, outcome, returned chunk IDs
+and dropped count before results are released or passed to the model.
+Verification or audit failures return HTTP 503.
 
 Compose binds Qdrant HTTP to loopback port 6333 and persists it in `qdrant_data`.
 Keep the Compose network and direct Qdrant access restricted to trusted services
@@ -323,18 +342,50 @@ audit, or provider failures return 503.
 `GET /audit/documents/{document_id}?days=30` requires current membership in
 the tenant's `admin` role. The response lists retrieval events newest first.
 Each entry includes the audit UUID as its request ID, timestamp, requesting
-user, action, retrieval outcome, model and chunk IDs for that document. A RAG
+user, action, retrieval outcome, model, chunk IDs for that document and
+`query_text`. This tenant-admin endpoint is the only API that exposes the stored
+query. Entries written before revision `20261130_0006` return `null` for that
+field. The response instructs caches to use `no-store`. A RAG
 event records context retrieved for the configured model before generation
 begins. Older search entries resolve their chunk IDs using the current registry.
 The time window accepts 1–365 days. Use `limit` (1–500) and `offset` to page
 through results. The query scans the tenant's audit window for document matches.
 
-Trusted database operators can update a role's read grant from the checkout
-with `python -m scripts.change_read_grant grant --tenant TENANT_ID --document DOCUMENT_ID --role ROLE_ID`.
+MySQL and SQLite reject row updates and deletes with database triggers. SQLite
+also guards against replacing an existing audit row on insert. Treat the audit
+table, database logs and backups as sensitive because questions can contain
+personal or confidential information. Keep HTTP request/response body tracing
+off. Application diagnostics use request IDs and omit query text.
+
+These controls apply to ordinary data changes. MySQL `TRUNCATE` uses the
+`DROP` privilege and bypasses row triggers. A schema owner can drop the table
+or triggers. Compose's development database user has schema-wide privileges.
+For production, use a separate migration account for DDL and a runtime account
+with only `INSERT` and `SELECT` on the audit table. Grant other table privileges
+individually, with no schema-wide or inherited DDL, `TRIGGER`, or grant
+privileges. Keep migration credentials outside the API. This prevents the
+runtime account from truncating the log or removing its guards. A writer can
+still fabricate new rows, and a DBA or SQLite file owner controls the data.
+Independent immutable exports can provide evidence beyond that trust boundary.
+
+Trusted database operators can grant read access to one user or role from the
+checkout or inside the API container. Supply exactly one recipient per command.
+
+```powershell
+docker compose exec api python -m scripts.change_read_grant grant --tenant TENANT_ID --document DOCUMENT_ID --user USER_ID
+docker compose exec api python -m scripts.change_read_grant grant --tenant TENANT_ID --document DOCUMENT_ID --role ROLE_ID
+```
+
 Use `revoke` for removal. The command commits the tenant-scoped SQL change
 before updating every matching Qdrant point. Repeat the same command if vector
 synchronization fails. Direct SQL edits bypass this sync path. On every new
 request, the SQL allowlist enforces revocations even with stale vector payloads.
+
+Change a document's classification with
+`python -m scripts.change_classification confidential --tenant TENANT_ID --document DOCUMENT_ID`.
+The command commits the tenant-scoped SQL update first and syncs all points
+for that tenant and document. If sync fails, retry the same command. A change
+to confidential applies to the next request even while sync is pending.
 
 ## Pre-deployment checks and capacity planning
 
@@ -425,19 +476,28 @@ docker compose up --build
 Apply the migration manually after MySQL is healthy:
 
 ```powershell
-docker compose exec api alembic upgrade 20261125_0003
+docker compose exec api alembic upgrade 20261130_0006
 ```
 
-For an existing Phase 6 deployment with healthy MySQL, use the following sequence
+For an existing deployment with healthy MySQL, use the following sequence
 when ready to deploy. Building first makes the new migration available to the
-one-off container. Revision `20261125_0003` adds nullable `document_chunks.chunk_text`
-after `20261013_0002`, preserving legacy rows. Successful synchronous uploads
-write text on every new chunk. There is no processing-status column or startup
-migration. Downgrading this revision drops stored chunk text.
+one-off container. Revision `20261130_0006` follows the direct-user-grant
+revision `20261130_0005`. It installs the audit triggers and adds nullable
+`query_text` without backfilling historical rows. Downgrading to `0005` removes
+the guards and permanently drops stored query text. Back up the database first.
+
+Compose sets `--log-bin-trust-function-creators=1` on MySQL 8.4. This lets a
+trusted migration account with the `TRIGGER` privilege install these triggers
+with binary logging enabled. Apply that server setting to an existing Compose
+instance during a maintenance window before migrating. The MySQL service
+reuses its existing named volume. On shared or managed MySQL, have the DBA
+approve trigger installation because the trust setting is server-wide.
+[MySQL binary logging and triggers](https://dev.mysql.com/doc/refman/8.4/en/stored-programs-logging.html)
 
 ```powershell
 docker compose build api
-docker compose run --rm --no-deps api alembic upgrade 20261125_0003
+docker compose up -d --no-deps --wait mysql
+docker compose run --rm --no-deps api alembic upgrade 20261130_0006
 docker compose up -d --no-deps --no-build --force-recreate api
 ```
 

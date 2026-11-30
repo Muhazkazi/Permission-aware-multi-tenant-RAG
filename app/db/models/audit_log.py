@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from sqlalchemy import (
+    DDL,
     JSON,
     CheckConstraint,
     DateTime,
@@ -14,10 +15,13 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    Text,
+    event,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.db.audit_triggers_v1 import audit_triggers
 from app.db.base import Base
 
 if TYPE_CHECKING:
@@ -56,6 +60,7 @@ class RetrievalAuditLog(Base):
     )
     user_id: Mapped[str] = mapped_column(String(36), nullable=False)
     query_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    query_text: Mapped[str | None] = mapped_column(Text(), nullable=True)
     outcome: Mapped[str] = mapped_column(String(20), nullable=False)
     retrieved_chunk_ids: Mapped[list[str]] = mapped_column(
         JSON(), nullable=False, default=list
@@ -66,3 +71,12 @@ class RetrievalAuditLog(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="retrieval_audit_logs")
+
+
+for dialect in ("sqlite", "mysql"):
+    for statement in audit_triggers(dialect).values():
+        event.listen(
+            RetrievalAuditLog.__table__,
+            "after_create",
+            DDL(statement).execute_if(dialect=dialect),
+        )

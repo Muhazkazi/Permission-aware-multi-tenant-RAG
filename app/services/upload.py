@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.classification import Classification
 from app.core.config import Settings
 from app.core.principal import AuthenticatedPrincipal
 from app.core.upload_events import upload_event
@@ -30,6 +31,7 @@ def process_upload(
     data: bytes,
     store: VectorStore,
     encoder: Embeddings,
+    classification: Classification = Classification.CONFIDENTIAL,
 ) -> DocumentResponse:
     try:
         text = extract_text(data, media_type)
@@ -54,7 +56,12 @@ def process_upload(
     stage = "persistence"
     try:
         document = create_document_metadata(
-            session, principal, name=name, content_type=media_type, storage_key=key
+            session,
+            principal,
+            name=name,
+            content_type=media_type,
+            storage_key=key,
+            classification=classification,
         )
         for index, chunk in enumerate(chunks):
             session.add(

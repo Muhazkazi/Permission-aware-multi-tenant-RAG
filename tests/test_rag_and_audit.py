@@ -39,6 +39,7 @@ def test_grounded_citations_and_audit_scope(authorized, sessions, credentials):
     doc = upload(client, "The launch code is blue.")
     other = upload(client, "unrelated notes")
     result = ask(client)
+    assert "query_text" not in result
     (citation,) = result["citations"]
     assert citation["document_id"] == doc
     assert citation["filename"] == "notes.txt" and citation["chunk_index"] == 0
@@ -48,7 +49,8 @@ def test_grounded_citations_and_audit_scope(authorized, sessions, credentials):
         result["retrieval_ms"] + result["generation_ms"]
     )
     path = f"/audit/documents/{doc}"
-    assert client.get(path).status_code == 403
+    denied = client.get(path)
+    assert denied.status_code == 403 and "What is the launch code?" not in denied.text
     uid = client.get("/auth/me").json()["user_id"]
     role_for(sessions, uid, "admin")
     # A legacy row with no details and an older row test both migration-free paths.
@@ -66,9 +68,12 @@ def test_grounded_citations_and_audit_scope(authorized, sessions, credentials):
             )
     response = client.get(path)
     assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
     current, legacy = response.json()
     assert current["user_id"] == uid and current["action"] == "rag.query"
     assert current["model"] == result["model"] and current["request_id"]
+    assert current["query_text"] == "What is the launch code?"
+    assert legacy["query_text"] is None
     assert current["chunk_ids"] == legacy["chunk_ids"] == [citation["chunk_id"]]
     assert legacy["model"] is None
     assert "query_hash" not in response.text
@@ -78,9 +83,8 @@ def test_grounded_citations_and_audit_scope(authorized, sessions, credentials):
     other_uid, token = actor(sessions)
     role_for(sessions, other_uid, "admin")
     client.headers["Authorization"] = token
-    assert (
-        client.get(path + "?tenant_id=" + credentials["tenant_id"]).status_code == 404
-    )
+    denied = client.get(path + "?tenant_id=" + credentials["tenant_id"])
+    assert denied.status_code == 404 and "What is the launch code?" not in denied.text
     assert client.get(f"/audit/documents/{other}").status_code == 404
 
 

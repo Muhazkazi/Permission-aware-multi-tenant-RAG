@@ -6,6 +6,7 @@ from threading import Lock
 from qdrant_client import QdrantClient
 from qdrant_client import models as m
 
+from app.core.classification import Classification
 from app.core.config import get_settings
 from app.core.principal import AuthenticatedPrincipal
 from app.db.models import Document, DocumentChunk
@@ -25,6 +26,13 @@ def document_filter(tenant_id: str, document_id: str) -> m.Filter:
 
 
 def acl_payload(doc: Document) -> dict:
+    users = {
+        grant.user_id
+        for grant in doc.user_permissions
+        if grant.tenant_id == doc.tenant_id and grant.permission == "read"
+    }
+    if doc.classification == Classification.CONFIDENTIAL:
+        users.add(doc.owner_user_id)
     return {
         "allowed_roles": sorted(
             {
@@ -33,8 +41,9 @@ def acl_payload(doc: Document) -> dict:
                 if p.tenant_id == doc.tenant_id and p.permission == "read"
             }
         ),
-        "allowed_users": [doc.owner_user_id],
-        "classification": "restricted",
+        "allowed_users": sorted(users),
+        "user_acl_version": 2,
+        "classification": Classification(doc.classification).value,
     }
 
 
@@ -67,7 +76,13 @@ class VectorStore:
                 params.size != self.dimension or params.distance != m.Distance.COSINE
             ):
                 raise ValueError("Incompatible vector collection.")
-            for key in ("tenant_id", "allowed_roles", "allowed_users", "document_id"):
+            for key in (
+                "tenant_id",
+                "allowed_roles",
+                "allowed_users",
+                "document_id",
+                "classification",
+            ):
                 self.client.create_payload_index(
                     self.collection, key, m.PayloadSchemaType.KEYWORD, wait=True
                 )
@@ -129,8 +144,26 @@ class VectorStore:
             return []
         self.ensure_collection()
         tenant = principal.tenant_id
-        access = [equals("allowed_users", principal.user.id)]
+        user_match = equals("allowed_users", principal.user.id)
+        access = [
+            m.Filter(
+                must=[user_match, equals("classification", Classification.CONFIDENTIAL)]
+            ),
+            # Legacy internal payloads listed the owner regardless of grants.
+            # Only accept an explicit user match from the newer payload format.
+            m.Filter(
+                must=[
+                    user_match,
+                    equals("classification", Classification.INTERNAL),
+                    m.FieldCondition(
+                        key="user_acl_version", match=m.MatchValue(value=2)
+                    ),
+                ]
+            ),
+            equals("classification", Classification.PUBLIC),
+        ]
         if principal.roles:
+            access.append(equals("classification", Classification.INTERNAL))
             access.append(
                 m.FieldCondition(
                     key="allowed_roles",

@@ -114,6 +114,7 @@ def test_upload_round_trip(uploader, sessions, client, storage, is_pdf):
         "document_id",
         "name",
         "content_type",
+        "classification",
         "created_at",
         "updated_at",
     }

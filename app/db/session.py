@@ -1,5 +1,6 @@
 """SQLAlchemy engine and session helpers."""
 
+import logging
 from collections.abc import Generator
 from functools import lru_cache
 
@@ -8,11 +9,19 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
 
+# SQLAlchemy's hide_parameters redacts bindings, but DEBUG also prints result
+# rows. Suppress row dumps on application-managed engines, including the demo.
+logging.getLogger("sqlalchemy.engine.Engine.rag").addFilter(
+    lambda record: record.levelno >= logging.INFO
+)
+
 
 def create_database_engine(database_url: str) -> Engine:
     """Create an engine without opening a database connection immediately."""
 
-    return create_engine(database_url, pool_pre_ping=True)
+    return create_engine(
+        database_url, pool_pre_ping=True, hide_parameters=True, logging_name="rag"
+    )
 
 
 def create_session_factory(database_engine: Engine) -> sessionmaker[Session]:

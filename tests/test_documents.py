@@ -267,6 +267,7 @@ def test_document_routes_return_safe_metadata_and_validate_input(
         "document_id",
         "name",
         "content_type",
+        "classification",
         "created_at",
         "updated_at",
     }

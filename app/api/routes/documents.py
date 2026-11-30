@@ -37,6 +37,7 @@ def create_document(
             principal,
             name=request.name,
             content_type=request.content_type,
+            classification=request.classification,
         )
         response = _document_response(document)
         session.commit()

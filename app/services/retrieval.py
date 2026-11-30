@@ -1,20 +1,36 @@
 """Authenticated ACL-filtered search, with SQL content hydration and auditing."""
 
+import json
+import logging
 from hashlib import sha256
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.principal import AuthenticatedPrincipal
-from app.db.models import DocumentChunk, RetrievalAuditLog
+from app.db.models import RetrievalAuditLog
 from app.schemas.retrieval import SearchHit, SearchRequest
 from app.services.document_service import list_accessible_documents
 from app.services.embeddings import Embeddings
+from app.services.retrieval_verification import verify_hits
 from app.services.vector_store import VectorStore
+
+logger = logging.getLogger(__name__)
 
 
 class RetrievalError(RuntimeError):
     """Retrieval or its audit could not be completed."""
+
+
+def _log_point_id(point_id: str) -> str:
+    # Qdrant IDs are UUIDs or unsigned integers. Fingerprint unexpected input
+    # so a faulty vector backend cannot inject arbitrary text into the alert.
+    if len(point_id) <= 20 and point_id.isascii() and point_id.isdecimal():
+        return point_id
+    try:
+        return str(UUID(point_id))
+    except ValueError:
+        return "sha256:" + sha256(point_id.encode()).hexdigest()
 
 
 def retrieve(
@@ -27,48 +43,57 @@ def retrieve(
     action: str = "retrieval.search",
     model: str | None = None,
 ) -> list[SearchHit]:
-    audit_fields = dict(
-        tenant_id=principal.tenant_id,
-        user_id=principal.user.id,
-        details_json={"action": action, "model": model},
-        query_hash=sha256(request.query.encode()).hexdigest(),
-    )
+    # Keep only scalar identity across rollback, which expires ORM instances.
+    tenant_id, user_id = principal.tenant_id, principal.user.id
+    request_id = str(uuid4())
+    details = {"action": action, "model": model, "dropped_count": 0}
+    audit_fields = {
+        "id": request_id,
+        "tenant_id": tenant_id,
+        "user_id": user_id,
+        "details_json": details,
+        "query_hash": sha256(request.query.encode()).hexdigest(),
+        "query_text": request.query,
+    }
+
+    def log_error(event: str, **fields) -> None:
+        logger.error(
+            json.dumps(
+                {
+                    "event": event,
+                    "request_id": request_id,
+                    "tenant_id": tenant_id,
+                    "user_id": user_id,
+                    **fields,
+                }
+            )
+        )
+
+    def report_drop(reason: str, point_id: str, chunk_id: str | None) -> None:
+        details["dropped_count"] += 1
+        log_error(
+            "retrieval_hit_dropped",
+            reason=reason,
+            point_id=_log_point_id(point_id),
+            chunk_id=chunk_id,
+        )
+
+    stage = "search"
     try:
         documents = list_accessible_documents(session, principal)
-        by_id = {doc.id: doc for doc in documents}
-        ranked = store.search(
-            principal, documents, encoder.embed(request.query), request.top_k
-        )
-        chunks = (
-            {
-                c.qdrant_point_id: c
-                for c in session.scalars(
-                    select(DocumentChunk).where(
-                        DocumentChunk.tenant_id == principal.tenant_id,
-                        DocumentChunk.document_id.in_(by_id.keys()),
-                        DocumentChunk.qdrant_point_id.in_([str(p.id) for p in ranked]),
-                    )
-                )
-            }
-            if ranked
-            else {}
-        )
-        hits = []
-        for point in ranked:
-            chunk = chunks[str(point.id)]  # Fail closed on registry inconsistencies.
-            doc = by_id[chunk.document_id]
-            hits.append(
-                SearchHit(
-                    chunk_id=chunk.id,
-                    document_id=doc.id,
-                    chunk_index=chunk.chunk_index,
-                    chunk_text=chunk.chunk_text,
-                    score=point.score,
-                    document_name=doc.name,
-                    content_type=doc.content_type,
-                )
+        ranked = [
+            (str(point.id), point.score)
+            for point in store.search(
+                principal, documents, encoder.embed(request.query), request.top_k
             )
-        audit_fields["details_json"]["documents"] = {
+        ]
+        stage = "verification"
+        # End the read-only auth/allowlist snapshot, including on REPEATABLE READ.
+        session.rollback()
+        session.begin()
+        hits = verify_hits(session, tenant_id, user_id, ranked, report_drop)
+        stage = "audit"
+        details["documents"] = {
             doc_id: [h.chunk_id for h in hits if h.document_id == doc_id]
             for doc_id in {h.document_id for h in hits}
         }
@@ -81,16 +106,22 @@ def retrieve(
         )
         session.commit()
         return hits
-    except Exception:
-        session.rollback()
-        audit_fields["details_json"].pop("documents", None)
+    except Exception as error:
+        log_error("retrieval_failed", reason=stage, error_type=type(error).__name__)
         try:
+            session.rollback()
+            details.pop("documents", None)
             session.add(
                 RetrievalAuditLog(
                     **audit_fields, outcome="error", retrieved_chunk_ids=[]
                 )
             )
             session.commit()
-        except Exception:
-            session.rollback()
+        except Exception as audit_error:
+            log_error(
+                "retrieval_failed",
+                reason="error_audit",
+                error_type=type(audit_error).__name__,
+            )
+            # The request dependency closes the failed session on exit.
         raise RetrievalError from None

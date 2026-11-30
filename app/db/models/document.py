@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.mysql import VARCHAR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -23,6 +25,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.db.models.document_chunk import DocumentChunk
     from app.db.models.document_permission import DocumentPermission
+    from app.db.models.document_user_permission import DocumentUserPermission
     from app.db.models.tenant import Tenant
     from app.db.models.user import User
 
@@ -32,6 +35,10 @@ class Document(Base):
 
     __tablename__ = "documents"
     __table_args__ = (
+        CheckConstraint(
+            "classification IN ('public', 'internal', 'confidential')",
+            name="ck_documents_classification",
+        ),
         ForeignKeyConstraint(
             ["tenant_id", "owner_user_id"],
             ["users.tenant_id", "users.id"],
@@ -53,6 +60,13 @@ class Document(Base):
     )
     owner_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    classification: Mapped[str] = mapped_column(
+        String(16).with_variant(
+            VARCHAR(16, charset="utf8mb4", collation="utf8mb4_0900_bin"), "mysql"
+        ),
+        nullable=False,
+        server_default="confidential",
+    )
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     content_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSON(), nullable=True)
@@ -73,3 +87,4 @@ class Document(Base):
         back_populates="document", overlaps="document_permissions,role"
     )
     chunks: Mapped[list[DocumentChunk]] = relationship(back_populates="document")
+    user_permissions: Mapped[list[DocumentUserPermission]] = relationship()
