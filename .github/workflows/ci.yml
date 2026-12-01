@@ -25,3 +25,78 @@ jobs:
 
       - name: Run full test suite
         run: pytest -q
+
+  mysql-qdrant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: rag_demo
+          # Bootstrap over the container-local socket in the first step.
+          MYSQL_ROOT_HOST: localhost
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - "127.0.0.1:3306:3306"
+        options: >-
+          --health-cmd="mysqladmin ping --protocol=tcp -h127.0.0.1 --silent"
+          --health-interval=3s --health-timeout=3s --health-retries=40
+      qdrant:
+        image: qdrant/qdrant:v1.20.2
+        ports:
+          - "127.0.0.1:6333:6333"
+    env:
+      APP_ENV: staging
+      QDRANT_URL: http://127.0.0.1:6333
+      QDRANT_COLLECTION_NAME: rag_demo_chunks
+      EMBEDDING_PROVIDER: local
+      LLM_PROVIDER: local
+      CHUNK_SIZE: "160"
+      CHUNK_OVERLAP: "24"
+    steps:
+      - name: Provision disposable credentials and enable audit trigger creation
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          root_key=$(openssl rand -hex 32)
+          db_key=$(openssl rand -hex 32)
+          jwt_key=$(openssl rand -hex 48)
+          demo_key=$(openssl rand -hex 48)
+          for key in "$root_key" "$db_key" "$jwt_key" "$demo_key"; do
+            echo "::add-mask::$key"
+          done
+          docker exec -i "$MYSQL_CONTAINER" mysql --protocol=socket -uroot <<SQL
+          ALTER USER 'root'@'localhost' IDENTIFIED BY '$root_key';
+          SET GLOBAL log_bin_trust_function_creators = 1;
+          CREATE USER 'rag_ci'@'%' IDENTIFIED BY '$db_key';
+          GRANT ALL PRIVILEGES ON rag_demo.* TO 'rag_ci'@'%';
+          SQL
+          {
+            echo "DATABASE_URL=mysql+pymysql://rag_ci:$db_key@127.0.0.1:3306/rag_demo"
+            echo "JWT_SECRET_KEY=$jwt_key"
+            echo "DEMO_PASSWORD_KEY=$demo_key"
+            echo "UPLOAD_DIR=$(mktemp -d)"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+
+      - name: Migrate empty MySQL database and check for ORM drift
+        run: |
+          alembic upgrade head
+          alembic check
+
+      - name: Seed through the staging API and check for leakage
+        run: |
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$QDRANT_URL/readyz"
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          api_url=http://127.0.0.1:8000
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$api_url/health"
+          python -m scripts.seed_demo --staging-url "$api_url"
+          python -m scripts.run_benchmarks --staging-url "$api_url" --samples 5 --format json

@@ -125,6 +125,11 @@ def test_tenant_scoped_uniqueness_and_cross_tenant_foreign_keys_exist() -> None:
     )
 
 
+def test_membership_keys_match_the_migrated_uuid_width() -> None:
+    columns = Base.metadata.tables["user_roles"].columns
+    assert columns.user_id.type.length == columns.role_id.type.length == 36
+
+
 def test_indexes_and_security_columns_are_present() -> None:
     """Likely tenant lookups and audit fields should be indexed and available."""
 

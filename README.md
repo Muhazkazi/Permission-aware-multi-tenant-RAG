@@ -3,6 +3,9 @@
 This document-assistant API supports private TXT and PDF uploads, tenant-scoped
 search, and grounded answers with citations to authorized documents.
 
+See the [architecture](docs/architecture.md) for the data model and trust
+boundaries, and the [product build guide](docs/build-guide.md) for planned phases.
+
 ## How a question is answered
 
 ```mermaid
