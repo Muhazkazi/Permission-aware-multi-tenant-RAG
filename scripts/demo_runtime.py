@@ -1,7 +1,7 @@
 """Explicit targets for the demo tools. Importing this module opens no connections."""
 
 import os
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from secrets import token_urlsafe
@@ -38,9 +38,9 @@ class Runtime:
 
 
 @contextmanager
-def local_runtime():
-    """A fresh SQLite database, private upload root and in-process vector store."""
-    with TemporaryDirectory() as tmp:
+def local_runtime(*, store: VectorStore | None = None):
+    """A fresh SQLite database and upload root. A supplied store is caller-owned."""
+    with TemporaryDirectory() as tmp, ExitStack() as resources:
         db_url = "sqlite:///" + str(Path(tmp) / "demo.sqlite")
         env = {
             "APP_ENV": "test",
@@ -66,8 +66,10 @@ def local_runtime():
                 connection.execute("PRAGMA foreign_keys=ON")
 
             sessions = create_session_factory(engine)
-            client = QdrantClient(":memory:", force_disable_check_same_thread=True)
-            store = VectorStore(client, "demo", 384)
+            if store is None:
+                client = QdrantClient(":memory:", force_disable_check_same_thread=True)
+                resources.callback(client.close)
+                store = VectorStore(client, "demo", 384)
             encoder = local_embeddings(384)
 
             def db():
@@ -88,7 +90,6 @@ def local_runtime():
                 ):
                     yield Runtime(api, sessions, store, encoder, token_urlsafe(32))
             finally:
-                client.close()
                 engine.dispose()
                 get_settings.cache_clear()
 

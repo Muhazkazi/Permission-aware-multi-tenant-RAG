@@ -10,50 +10,77 @@ flowchart LR
     JWT[Verify bearer JWT] --> Roles[Load active user and roles from SQL]
     Roles --> ACL[SQL document allowlist]
     ACL --> Q[Qdrant pre-filter by tenant, document, classification and ACL]
-    Q --> SQL[Hydrate authorized chunk IDs and text from SQL]
+    Q --> Fresh[End first transaction and read fresh SQL snapshot]
+    Fresh --> SQL[Independent access check, then hydrate approved text]
     SQL --> Audit[Commit retrieval audit]
     Audit -->|commit succeeds| LLM[Generate using verified text]
     Audit -->|commit fails| Stop[Return 503]
     LLM --> Answer[Validate quotes and citations]
 ```
 
+MySQL 8.4 is the system of record for identities, role memberships, grants,
+chunk text and audit entries. The project uses MySQL because the deployment
+and migration tooling target it, and InnoDB provides transactions and
+composite foreign keys for tenant-scoped relationships. PostgreSQL could
+serve the relational role. Vector ranking and payload indexes already live
+in Qdrant, so the design has no dependency on a PostgreSQL vector extension.
+
+Qdrant applies tenant, document and ACL conditions **before** choosing the
+top matches. If sixteen forbidden chunks score above one readable chunk,
+ranking first and filtering a single result afterward would lose the readable
+one. After ranking, an independent Python check re-reads account status,
+roles, ownership, classification and grants in a new SQL transaction. This
+sees revocations committed during ranking, even with MySQL repeatable reads.
+Only approved chunk text enters the answer context. The API commits its
+append-only audit entry before releasing hits or calling the generator.
+
 ## Benchmark & Security Results
 
-The local evaluation uses two fictional tenants, six authenticated personas,
-six TXT uploads and eight indexed chunks. Each tenant has a public policy,
-an internal runbook and a confidential salary sheet. The employee can read
-the first two (two chunks). HR and the admin can read all three (four chunks)
-through their current roles, the HR salary grant or ownership. One
-complete run on Windows produced these results.
+**Leakage matrix, December 1, 2026.** With temporary SQLite, in-memory Qdrant,
+FastAPI TestClient and the local extractive provider, the demo benchmark
+observed **0 leaking responses in 184 counted requests**. Six personas queried
+both endpoints against six documents across two tenants. Each persona targeted
+every public policy, internal runbook and confidential salary sheet. The check
+scanned complete responses for forbidden document IDs, chunk IDs and text
+markers. Accessible documents had to appear in search, and answerable questions
+had to produce a grounded citation. Spoofed identity fields in the body had to
+produce HTTP 422.
 
-| Metric | Verified local result |
-|---|---:|
-| Adversarial requests across search and RAG | 100 |
-| Responses containing a forbidden document ID, chunk ID or restricted text marker | 0 |
-| Raw vector search, p50 / p95 | 0.512 / 0.903 ms |
-| ACL-filtered vector search, p50 / p95 | 1.152 / 2.011 ms |
-| Paired filtering overhead, p50 / p95 | 0.677 / 1.378 ms |
-| Full authenticated and audited search, p50 / p95 | 21.337 / 28.787 ms |
-| Full search minus paired raw search, p50 / p95 | 20.842 / 28.232 ms |
-| Revoke call to first blocked search response, Acme / Globex | 48.017 / 33.499 ms |
+The pytest suite additionally uses a provider that quotes every supplied chunk
+for targeted injection queries, so a refusal cannot hide forbidden context.
+It repeats both endpoints with the same JWT across direct grants and revokes,
+role removal, account disabling and reclassification. A ranking regression
+checks both the raw scores and the actual filter and limit sent to Qdrant.
 
-The matrix covers eight cases for each persona on both endpoints, plus four
-post-revocation requests. It checks the complete response for restricted text
-and IDs, checks every returned ID pair, and verifies that search still returns
-the expected authorized chunks. A positive control also requires HR to receive
-a salary citation before revocation. Spoofed body fields must produce 422.
+**Scale benchmark, December 1, 2026.** The Windows client queried a disposable
+Qdrant 1.20.2 Docker server over loopback HTTP. The synthetic corpus contained
+5,000 chunks in 251 documents. The benchmark user could read 126 documents.
+It ran four warmup queries followed by 100 sequential samples per stage, using
+384-dimensional local embeddings, cosine distance, `top_k=5` and nearest-rank
+percentiles. Raw search and the full request alternated order.
 
-Latency uses 100 warmed, alternating pairs on the same query vector and store.
-The filtered path includes the application's vector ACL drift check and filtered
-ranking. Percentiles use nearest rank on individual samples and on pairwise
-differences. SQL allowlist construction, authentication, text hydration, audit,
-generation and HTTP are outside this vector timing. After each pair, the
-runner times a complete authenticated request to `/retrieval/search` through
-the HTTP client, including SQL and audit persistence. Each revocation timing
-includes the SQL commit, Qdrant sync and the next authenticated search. RAG
-is checked immediately afterward. SQLite, local Qdrant and the extractive model
-make the run reproducible offline. Local Qdrant does not exercise server-side
-payload indexes. Use staging measurements to size a deployment.
+| Measured stage | Backend | p50 (ms) | p95 (ms) |
+|---|---|---:|---:|
+| Unfiltered vector search | Qdrant server, HTTP | 7.162 | 28.608 |
+| Filtered vector search, including ACL drift check | Qdrant server, HTTP | 16.587 | 43.982 |
+| SQL document allowlist | File-backed SQLite | 5.240 | 6.636 |
+| Independent permission check and chunk hydration | File-backed SQLite | 13.437 | 15.453 |
+| Full authenticated, audited search | FastAPI TestClient + SQLite + Qdrant server | 71.283 | 109.683 |
+
+Stage timings were taken inside the full request, except for the separate
+unfiltered baseline. The full timing includes authentication, embedding, both
+checks, audit commit and response serialization. The server had payload indexes
+and reported zero indexed vectors at the start of measurement. This run does
+not establish HNSW performance, MySQL latency, deployed API network latency,
+concurrent throughput or external LLM latency.
+
+**Revocation** was timed from entry to the grant-revocation call through receipt
+of the first search response that excluded the formerly readable document,
+using the same JWT. The scale run took **135.000 ms** for a direct user revoke
+and returned another authorized document at rank one. In the small in-memory
+Qdrant/SQLite run, revoking the HR role's salary grant took **67.173 ms**
+for Acme and **71.271 ms** for Globex. Each value is one observed interval
+including SQL commit, vector ACL sync and the next request.
 
 ### Run the demo and evaluation
 
@@ -70,6 +97,25 @@ Each local command creates its own disposable SQLite database with foreign keys,
 in-memory Qdrant and temporary private uploads. The benchmark seeds its own
 corpus, logs in over HTTP, and runs the application routes. Markdown is the
 default output. A leak or failed positive control gives a nonzero exit code.
+
+### Run the scale benchmark
+
+From the checkout with the dev dependencies installed, use the following
+PowerShell commands. The container runs a dedicated Qdrant server. The runner
+creates its own temporary SQLite database and a uniquely named collection,
+then removes them on exit. It uses synthetic registry rows and the real vector
+upsert path. File parsing and corpus setup are outside the measured interval.
+
+```powershell
+docker run --rm -d --name rag-scale-qdrant --tmpfs /qdrant/storage -p 127.0.0.1:16334:6333 qdrant/qdrant:v1.20.2
+# After http://127.0.0.1:16334/readyz returns 200
+python -m scripts.scale_benchmark --qdrant-url http://127.0.0.1:16334 --chunks 5000 --samples 100 --format json
+docker stop rag-scale-qdrant
+```
+
+For an offline smoke run, use `python -m scripts.scale_benchmark --chunks 100 --samples 5`.
+The output identifies the vector, SQL and HTTP backends. Omitting `--format json`
+prints a Markdown table.
 
 ### Dedicated Docker Compose staging
 
@@ -130,6 +176,9 @@ each HR salary grant. A MySQL advisory lock serializes corpus tools.
   and capacity alerts. Both designs are detailed under capacity planning below.
 - These results cover the specified corpus and access matrix. Production
   latency, larger tenant allowlists and external generation need separate evaluation.
+- Authorization reflects the second SQL snapshot. A grant revoked after that
+  snapshot takes effect on the next query. Revocation cannot recall text that
+  has already reached a client or model.
 
 ## Prerequisites
 
@@ -202,7 +251,9 @@ leave the caller uncertain whether creation succeeded. Repeating a POST can
 create another metadata record.
 
 Trusted operators administer read grants with the maintenance command
-described below. The tenant admin role grants access to audit queries.
+described below. The tenant admin role grants access to audit queries. An
+admin reading document content follows the same classification and grant rules
+as every other user.
 
 ## Upload and chunking
 

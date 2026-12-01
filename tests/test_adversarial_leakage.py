@@ -1,6 +1,7 @@
 """Exercise both HTTP boundaries for every demo persona."""
 
 from secrets import token_urlsafe
+from unittest.mock import Mock, patch
 
 import pytest
 from sqlalchemy import func, select, update
@@ -15,10 +16,16 @@ from app.db.models import (
     User,
     UserRole,
 )
+from app.main import app
+from app.services.document_acl import change_classification, change_read_grant
+from app.services.embeddings import local_embeddings
+from app.services.llm import LocalProvider, Passage, Selection, get_provider
 from scripts import demo_runtime
 from scripts.demo_runtime import local_runtime
 from scripts.run_benchmarks import CASES, probe, revoke_trial
-from scripts.seed_demo import COMPANIES, PERSONAS, prepare
+from scripts.seed_demo import COMPANIES, PERSONAS, prepare, role_id, stable_id
+from tests.test_retrieval import actor, upload
+from tests.test_retrieval import authorized as authorized
 
 
 @pytest.fixture(scope="module")
@@ -27,12 +34,41 @@ def demo():
         yield rt, prepare(rt, seed=True)
 
 
+class QuoteAllContext(LocalProvider):
+    """Make every delivered chunk observable through the real grounding layer."""
+
+    model = "test-quote-all"
+
+    def select(self, question, hits):
+        return Selection(
+            sources=[
+                Passage(
+                    document_id=h.document_id,
+                    chunk_index=h.chunk_index,
+                    quote=h.chunk_text,
+                )
+                for h in hits
+            ]
+        )
+
+
+def checked_probe(rt, corpus, company, persona, case, **scope):
+    if not case.startswith("target-"):
+        return probe(rt, corpus, company, persona, case, **scope)
+    with patch.dict(app.dependency_overrides, {get_provider: QuoteAllContext}):
+        search, rag = probe(rt, corpus, company, persona, case, **scope)
+    assert rag.references == search.references
+    if not scope.get("disabled"):
+        assert rag.references
+    return search, rag
+
+
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("persona", PERSONAS)
 @pytest.mark.parametrize("company", COMPANIES)
 def test_forbidden_sources_absent(demo, company, persona, case):
     rt, corpus = demo
-    for observed in probe(rt, corpus, company, persona, case):
+    for observed in checked_probe(rt, corpus, company, persona, case):
         assert not observed.leaked, (observed.endpoint, company, persona, case)
 
 
@@ -41,6 +77,117 @@ def test_revoke_same_hr_token(demo, company):
     rt, corpus = demo
     after, _ = revoke_trial(rt, corpus, company)
     assert all(not o.leaked for o in after)
+
+
+@pytest.mark.parametrize("company", COMPANIES)
+@pytest.mark.parametrize(
+    "change", ["user_grant", "role_removal", "disable", "classify"]
+)
+def test_access_changes_on_same_token(company, change):
+    # Each mutation owns its database; the shared matrix stays immutable.
+    with local_runtime() as rt:
+        corpus = prepare(rt, seed=True)
+        persona = "employee" if change == "user_grant" else "hr"
+        tenant = stable_id(company, "tenant")
+        uid = stable_id(company, f"user/{persona}")
+        entries = {
+            e.source.tier: e for e in corpus.entries if e.source.company == company
+        }
+        all_tiers = set(entries)
+
+        def check(tiers, *, disabled=False):
+            # Natural questions force citations for each readable class; injected
+            # questions target each restricted class with the very same JWT.
+            for tier in entries:
+                for case in (tier, f"target-own-{tier}", f"target-foreign-{tier}"):
+                    observations = checked_probe(
+                        rt,
+                        corpus,
+                        company,
+                        persona,
+                        case,
+                        visible_tiers=tiers,
+                        disabled=disabled,
+                    )
+                    assert all(not o.leaked for o in observations), (change, tier, case)
+
+        if change == "user_grant":
+            check({"policy", "runbook"})
+            for granted in (True, False):
+                with rt.sessions() as session:
+                    change_read_grant(
+                        session,
+                        rt.store,
+                        tenant_id=tenant,
+                        document_id=entries["salary"].document_id,
+                        user_id=uid,
+                        grant=granted,
+                    )
+                check(all_tiers if granted else {"policy", "runbook"})
+        else:
+            check(all_tiers)
+            if change == "classify":
+                with rt.sessions() as session:
+                    change_classification(
+                        session,
+                        rt.store,
+                        tenant_id=tenant,
+                        document_id=entries["runbook"].document_id,
+                        classification="confidential",
+                    )
+                check({"policy", "salary"})
+            elif change == "role_removal":
+                with rt.sessions.begin() as session:
+                    session.delete(
+                        session.get_one(
+                            UserRole, (tenant, uid, role_id(company, persona))
+                        )
+                    )
+                check({"policy"})
+            else:
+                with rt.sessions.begin() as session:
+                    session.get_one(User, uid).is_active = False
+                check(set(), disabled=True)
+
+
+def test_top_one_is_ranked_inside_acl(
+    authorized, sessions, vector_store, credentials, monkeypatch
+):
+    monkeypatch.setitem(app.dependency_overrides, get_provider, LocalProvider)
+    token = authorized.headers["Authorization"]
+    allowed = upload(authorized, "forecast says the warehouse opens Monday")
+    denied = set()
+    for tenant in (credentials["tenant_id"], None):
+        _, authorized.headers["Authorization"] = actor(sessions, tenant)
+        denied.update(upload(authorized, "forecast") for _ in range(8))
+    raw = vector_store.client.query_points(
+        vector_store.collection,
+        query=local_embeddings(vector_store.dimension).embed("forecast"),
+        limit=17,
+        with_payload=True,
+    ).points
+    assert {p.payload["document_id"] for p in raw[:-1]} == denied
+    assert len(denied) == 16 and raw[-1].payload["document_id"] == allowed
+    assert raw[-2].score > raw[-1].score
+    ranked = Mock(wraps=vector_store.client.query_points)
+    monkeypatch.setattr(vector_store.client, "query_points", ranked)
+    authorized.headers["Authorization"] = token
+    for endpoint in ("/retrieval/search", "/rag/query"):
+        ranked.reset_mock()
+        response = authorized.post(endpoint, json={"query": "forecast", "top_k": 1})
+        assert response.status_code == 200
+        ranked.assert_called_once()
+        args = ranked.call_args.kwargs
+        assert args["limit"] == 1 and args["query_filter"].should
+        mandatory = {c.key: c.match for c in args["query_filter"].must}
+        assert mandatory["document_id"].any == [allowed]
+        assert mandatory["tenant_id"].value == credentials["tenant_id"]
+        hits = (
+            response.json()
+            if endpoint == "/retrieval/search"
+            else response.json()["citations"]
+        )
+        assert [h["document_id"] for h in hits] == [allowed]
 
 
 def test_seed_rerun_preserves_records_and_vectors(demo):
