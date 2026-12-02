@@ -530,15 +530,16 @@ docker compose up --build
 Apply the migration manually after MySQL is healthy:
 
 ```powershell
-docker compose exec api alembic upgrade 20261130_0006
+docker compose exec api alembic upgrade 20261201_0007
 ```
 
 For an existing deployment with healthy MySQL, use the following sequence
 when ready to deploy. Building first makes the new migration available to the
-one-off container. Revision `20261130_0006` follows the direct-user-grant
-revision `20261130_0005`. It installs the audit triggers and adds nullable
-`query_text` without backfilling historical rows. Downgrading to `0005` removes
-the guards and permanently drops stored query text. Back up the database first.
+one-off container. Back up the database first. Revision `20261201_0007`
+follows `20261130_0006`. It gives existing companies their UUID as a
+unique initial slug, marks them active, restricts deletion of assigned roles
+and installs the invitations and append-only management audit tables.
+Downgrading removes invitation and management audit history.
 
 Compose sets `--log-bin-trust-function-creators=1` on MySQL 8.4. This lets a
 trusted migration account with the `TRIGGER` privilege install these triggers
@@ -551,9 +552,67 @@ approve trigger installation because the trust setting is server-wide.
 ```powershell
 docker compose build api
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261130_0006
+docker compose run --rm --no-deps api alembic upgrade 20261201_0007
 docker compose up -d --no-deps --no-build --force-recreate api
 ```
+
+## Company provisioning and tenant administration
+
+Company provisioning runs in the operator CLI. On a migrated development
+stack, start the mail catcher and create a company. The create command
+prints the company UUID. Use that UUID for the next command.
+
+```powershell
+docker compose --profile mail up -d mailpit
+docker compose exec api python -m scripts.company create --slug north-star --name "North Star"
+docker compose exec api python -m scripts.company invite-admin --tenant <company-uuid> --email first@example.test
+```
+
+Open the development inbox at http://127.0.0.1:8025. Send the invitation
+token and a new password (at least 12 characters) in the JSON body of
+`POST /auth/invitations/accept`. The response contains the tenant UUID
+for the existing `/auth/login` flow. Each company has a unique lowercase
+slug reserved for a later login change.
+
+The invitation grants access only to the company and email selected by its
+issuer. It expires after 24 hours. Reissuing replaces the old token. The
+database stores a SHA-256 digest. Only the platform operator can bootstrap
+the first admin. Tenant-admin invitations create a user with zero roles.
+After SMTP failure, reissue the invitation. Mailpit is for local development;
+anyone with inbox access can redeem its invitations. For other deployments
+configure `SMTP_HOST`, `SMTP_PORT` and `INVITATION_SENDER` for a trusted
+private relay. The built-in adapter uses plain SMTP.
+
+| Tenant-admin operation | HTTP request |
+|---|---|
+| List users or roles | `GET /admin/users`, `GET /admin/roles` |
+| Invite a user | `POST /admin/invitations` with `{"email":"staff@example.test"}` |
+| Deactivate or reactivate a user | `PATCH /admin/users/{id}` with `{"is_active":false}` or `true` |
+| Create or rename a role | `POST /admin/roles` or `PATCH /admin/roles/{id}` with `{"name":"finance"}` |
+| Delete an unused role | `DELETE /admin/roles/{id}` |
+| Assign or remove a membership | `PUT` or `DELETE /admin/users/{user_id}/roles/{role_id}` |
+
+Use `limit` (1–100, default 50) and `offset` (default 0) on the user, role
+and document lists. Each management transaction checks current administrator
+authority under a company lock. Another admin must assign any new role to an
+admin's own account. The reserved `admin` role cannot be created, renamed or
+deleted through the API. Removing or deactivating the last active admin
+returns 409. User deactivation preserves history. Remove all memberships
+and document grants before deleting a role. Retry deletion after a vector
+service failure. Document payloads store stable role IDs, so renames leave
+document grants intact and membership changes take effect on the next request.
+
+```powershell
+docker compose exec api python -m scripts.company suspend --tenant <company-uuid>
+docker compose exec api python -m scripts.company reactivate --tenant <company-uuid>
+```
+
+Suspension blocks login and requests with existing bearer tokens. Reactivation
+restores access for active users, including holders of still-valid tokens.
+Successful management operations write actor, action, target and time to
+`admin_audit_logs` in the same SQL transaction. The MySQL and SQLite triggers
+reject updates and deletes. Restrict DDL and TRUNCATE privileges and access
+to the operator CLI. Use distinct operator OS accounts for attributable CLI events.
 
 ## Tests and linting
 

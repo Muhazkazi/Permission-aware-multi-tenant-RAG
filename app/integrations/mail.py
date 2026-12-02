@@ -1,0 +1,35 @@
+"""Invitation delivery. The email recipient receives the one-time credential."""
+
+import smtplib
+from email.message import EmailMessage
+from typing import Protocol
+
+from app.core.config import Settings, get_settings
+
+
+class InvitationMailer(Protocol):
+    def send(self, email: str, company: str, token: str) -> None: ...
+
+
+class SmtpMailer:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+
+    def send(self, email: str, company: str, token: str) -> None:
+        message = EmailMessage()
+        message["From"] = self.settings.invitation_sender
+        message["To"] = email
+        message["Subject"] = "Company invitation"
+        message.set_content(
+            f"You have been invited to {company}. To activate your account, submit "
+            "this token and a new password to POST /auth/invitations/accept."
+            f"\n\n{token}\n"
+        )
+        with smtplib.SMTP(
+            self.settings.smtp_host, self.settings.smtp_port, timeout=10
+        ) as smtp:
+            smtp.send_message(message)
+
+
+def get_mailer() -> InvitationMailer:
+    return SmtpMailer(get_settings())

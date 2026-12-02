@@ -29,7 +29,10 @@ def authenticate_user(
 
     try:
         user = session.scalar(
-            select(User).where(
+            select(User)
+            .join(User.tenant)
+            .where(
+                Tenant.is_active.is_(True),
                 User.tenant_id == tenant_id,
                 User.email == email,
                 User.is_active.is_(True),
@@ -58,6 +61,7 @@ def resolve_authenticated_principal(
             .where(
                 User.id == claims.subject,
                 User.tenant_id == claims.tenant_id,
+                Tenant.is_active.is_(True),
                 User.is_active.is_(True),
             )
         ).one_or_none()

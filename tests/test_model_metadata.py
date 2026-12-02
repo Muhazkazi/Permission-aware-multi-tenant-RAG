@@ -66,6 +66,8 @@ def test_all_application_models_are_registered_with_metadata() -> None:
     configure_mappers()
 
     assert set(Base.metadata.tables) == {
+        "admin_audit_logs",
+        "invitations",
         "document_chunks",
         "document_permissions",
         "document_user_permissions",

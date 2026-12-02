@@ -30,7 +30,7 @@ class UserRole(Base):
             ["tenant_id", "role_id"],
             ["roles.tenant_id", "roles.id"],
             name="fk_user_roles_tenant_role",
-            ondelete="CASCADE",
+            ondelete="RESTRICT",
         ),
         Index("ix_user_roles_tenant_role_id", "tenant_id", "role_id"),
     )

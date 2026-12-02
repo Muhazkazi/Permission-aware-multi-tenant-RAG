@@ -46,7 +46,11 @@ def create_document_metadata(
 
 
 def list_accessible_documents(
-    session: Session, principal: AuthenticatedPrincipal
+    session: Session,
+    principal: AuthenticatedPrincipal,
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[Document]:
     """List tenant documents accessible by classification or read grant."""
 
@@ -60,6 +64,8 @@ def list_accessible_documents(
                     _document_access_condition(principal),
                 )
                 .order_by(Document.created_at.desc(), Document.id.desc())
+                .limit(limit)
+                .offset(offset)
             ).all()
         )
     except SQLAlchemyError as error:

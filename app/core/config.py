@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     llm_model: str = ""
 
     database_url: str | None = None
+    smtp_host: str = "127.0.0.1"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    invitation_sender: str = "invites@rag.local"
     jwt_secret_key: SecretStr | None = None
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = Field(default=15, ge=1, le=60)

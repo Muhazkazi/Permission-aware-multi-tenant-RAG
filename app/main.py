@@ -7,10 +7,13 @@ from fastapi.responses import JSONResponse
 from app.api.routes.audit import router as audit_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.documents import router as documents_router
+from app.api.routes.management import invites
+from app.api.routes.management import router as management_router
 from app.api.routes.rag import router as rag_router
 from app.api.routes.retrieval import router as retrieval_router
 from app.api.routes.upload import router as upload_router
 from app.core.config import get_settings
+from app.services.management import ManagementError
 
 settings = get_settings()
 
@@ -21,6 +24,13 @@ app.include_router(rag_router)
 app.include_router(retrieval_router)
 app.include_router(upload_router)
 app.include_router(documents_router)
+app.include_router(management_router)
+app.include_router(invites)
+
+
+@app.exception_handler(ManagementError)
+async def management_error(_request: Request, error: ManagementError) -> JSONResponse:
+    return JSONResponse(status_code=error.status, content={"detail": str(error)})
 
 
 # Only static labels and messages may enter validation responses. Pydantic

@@ -1,5 +1,6 @@
 """Trusted operator changes to document access, using a dedicated session."""
 
+import getpass
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -8,10 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.core.classification import Classification
 from app.db.models import (
+    AdminAuditLog,
     Document,
     DocumentPermission,
     DocumentUserPermission,
     Role,
+    Tenant,
     User,
 )
 from app.services.vector_store import VectorStore
@@ -35,6 +38,9 @@ def _edit_document_acl(
         .execution_options(populate_existing=True)
     )
     with session.begin():
+        session.scalars(
+            select(Tenant.id).where(Tenant.id == tenant_id).with_for_update()
+        ).one()
         yield session.scalars(locked).one()
 
     # Read the latest committed state under the same lock used by all ACL edits.
@@ -58,6 +64,14 @@ def change_classification(
     level = Classification(classification)
     with _edit_document_acl(session, store, tenant_id, document_id) as doc:
         doc.classification = level
+        session.add(
+            AdminAuditLog(
+                tenant_id=tenant_id,
+                actor="operator:" + getpass.getuser(),
+                action="document.classify",
+                target=f"{document_id}/{level.value}",
+            )
+        )
 
 
 def change_read_grant(
@@ -72,23 +86,36 @@ def change_read_grant(
 ) -> None:
     if (role_id is None) == (user_id is None):
         raise ValueError("Specify exactly one of role_id or user_id.")
-    scope = {"tenant_id": tenant_id, "document_id": document_id, "permission": "read"}
     if role_id is not None:
         recipient, recipient_id = Role, role_id
         permission_model = DocumentPermission
-        scope["role_id"] = role_id
+        recipient_key = "role_id"
     else:
         recipient, recipient_id = User, user_id
         permission_model = DocumentUserPermission
-        scope["user_id"] = user_id
-    with _edit_document_acl(session, store, tenant_id, document_id):
-        session.scalars(
+        recipient_key = "user_id"
+    with _edit_document_acl(session, store, tenant_id, document_id) as doc:
+        recipient_id = session.scalars(
             select(recipient.id).where(
-                recipient.id == recipient_id, recipient.tenant_id == tenant_id
+                recipient.id == recipient_id, recipient.tenant_id == doc.tenant_id
             )
         ).one()
+        scope = {
+            "tenant_id": doc.tenant_id,
+            "document_id": doc.id,
+            "permission": "read",
+            recipient_key: recipient_id,
+        }
         permission = session.scalar(select(permission_model).filter_by(**scope))
         if grant and permission is None:
             session.add(permission_model(**scope))
         elif not grant and permission is not None:
             session.delete(permission)
+        session.add(
+            AdminAuditLog(
+                tenant_id=doc.tenant_id,
+                actor="operator:" + getpass.getuser(),
+                action="document.grant" if grant else "document.revoke",
+                target=f"{doc.id}/{recipient_id}",
+            )
+        )

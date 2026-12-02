@@ -128,6 +128,30 @@ class VectorStore:
             wait=True,
         )
 
+    def documents_with_role(self, tenant_id: str, role_id: str) -> set[str]:
+        """Find stale role IDs in this tenant before deleting an unused SQL role."""
+        documents = set()
+        if not self.client.collection_exists(self.collection):
+            return documents
+        offset = None
+        while True:
+            points, offset = self.client.scroll(
+                self.collection,
+                scroll_filter=m.Filter(
+                    must=[
+                        equals("tenant_id", tenant_id),
+                        equals("allowed_roles", role_id),
+                    ]
+                ),
+                offset=offset,
+                limit=128,
+                with_payload=["document_id"],
+                with_vectors=False,
+            )
+            documents.update(point.payload["document_id"] for point in points)
+            if offset is None:
+                return documents
+
     def delete_document(self, tenant_id: str, document_id: str) -> None:
         self.client.delete(
             self.collection, document_filter(tenant_id, document_id), wait=True

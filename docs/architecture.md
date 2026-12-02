@@ -33,7 +33,8 @@ tenant data. The browser is an untrusted client.
 
 | Tables | Relationships and integrity |
 |---|---|
-| `tenants`, `users`, `roles` | Users and roles belong to one tenant. Email and role-name uniqueness are tenant-scoped. Users carry a password hash and active flag. |
+| `tenants`, `users`, `roles` | Companies have a globally unique login slug and active flag. Users and roles belong to one company. Email and role-name uniqueness are tenant-scoped. Users carry a password hash and active flag. |
+| `invitations`, `admin_audit_logs` | An invitation binds a token digest to a company, recipient, expiry and bootstrap privilege. Acceptance creates the account and consumes the invitation in one transaction. Management audit entries retain the actor, action, target and timestamp, with database triggers protecting existing rows. |
 | `user_roles` | The composite primary key is tenant, user and role. Composite foreign keys prevent membership across tenants. Both member identifiers are 36-character strings in the existing MySQL migration. |
 | `documents`, `document_chunks` | Documents have a same-tenant owner, classification, metadata and private storage key. Chunks reference their tenant and document and store ordered text, hash, token count and a unique Qdrant point ID. |
 | `document_permissions`, `document_user_permissions` | Each read grant links a document to a role or user. Composite foreign keys require document and recipient to share a tenant. |
@@ -54,7 +55,8 @@ per-run credentials.
 
 | Guide phases | Changes and decisions |
 |---|---|
-| 1–2 · Administration and authentication | Introduce operator provisioning, tenant-admin user and role management, invitations, suspension, last-admin protection and a management audit. Move login from tenant UUID to slug and add revocable browser sessions, CSRF protection, shared rate limits and optional MFA. Current membership foreign keys cascade on deletion. An in-use role therefore needs an explicit deletion guard. Specify the permitted unauthenticated behavior for invitation, login and recovery endpoints when applying the general new-endpoint rule. |
+| 1 · Companies, users and roles (implemented) | Operators provision companies and bootstrap the first admin through the CLI. Tenant admins manage users and roles. Writers lock the company and recheck caller authority before counting active admins. The invitation secret authorizes acceptance before the recipient has a login. A suspended company fails authentication and the second retrieval check. Assigned or granted roles cannot be deleted. |
+| 2 · Authentication (planned) | Move login from tenant UUID to slug and add revocable browser sessions, CSRF protection, shared rate limits and optional MFA. |
 | 3 · Document management | Separate management authority from content access. Guard admin self-grants and widening changes. Add processing states, queued indexing, soft deletion and retryable cleanup. Legacy audit entries resolve chunk IDs through the registry, so preserve their document association before deleting registry rows. |
 | 4–7 · Browser product and sample-data pilot | Build the same-origin frontend, user and admin pages, feedback and gated demo. Keep answers and conversations in memory. Clear client caches on identity changes. Server-side policy determines which actions succeed. The existing opt-in demo runner prints passwords and bearer tokens to the operator's terminal, where captured output could expose them. CI omits credential display. Review that workflow before enabling a hosted demo. |
 | 8–9 · Retrieval and file processing | Evaluate semantic search, hybrid retrieval and safe reindexing while preserving both ACL checks. Add tenant-specific external-AI consent, an isolated parser, scanning and durable quotas. Today upload admission is per process. |

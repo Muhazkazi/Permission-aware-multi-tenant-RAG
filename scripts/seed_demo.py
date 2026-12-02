@@ -129,9 +129,12 @@ def credentials(rt, company, persona):
 def identities(rt, company):
     tid = stable_id(company, "tenant")
     with rt.sessions.begin() as session:
-        if not session.get(Tenant, tid):
-            session.add(Tenant(id=tid, name=COMPANIES[company]))
+        tenant = session.get(Tenant, tid)
+        if tenant is None:
+            session.add(Tenant(id=tid, name=COMPANIES[company], slug=company))
             session.flush()
+        elif tenant.slug == tid:  # upgrade a pre-Phase-1 demo DB on explicit reseed
+            tenant.slug = company
         for persona in PERSONAS:
             creds = credentials(rt, company, persona)
             rid, uid = role_id(company, persona), stable_id(company, f"user/{persona}")
@@ -223,7 +226,9 @@ def prepare(rt: Runtime, *, seed: bool) -> Corpus:
                 if needs_reclassification:
                     with rt.sessions() as session:
                         change_classification(
-                            session, rt.store, tenant_id=stable_id(company, "tenant"),
+                            session,
+                            rt.store,
+                            tenant_id=stable_id(company, "tenant"),
                             document_id=entry.document_id,
                             classification=source.classification,
                         )
@@ -239,7 +244,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--staging-url", help="Explicit dedicated staging API URL")
     parser.add_argument(
-        "--show-logins", action="store_true",
+        "--show-logins",
+        action="store_true",
         help="Print the six staging login payloads and their current bearer tokens.",
     )
     args = parser.parse_args()

@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -60,11 +60,15 @@ def create_document(
 def list_documents(
     principal: Annotated[AuthenticatedPrincipal, Depends(get_current_tenant_principal)],
     session: Annotated[Session, Depends(get_db_session)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[DocumentResponse]:
     """List documents currently authorized for the authenticated tenant user."""
 
     try:
-        documents = list_accessible_documents(session, principal)
+        documents = list_accessible_documents(
+            session, principal, limit=limit, offset=offset
+        )
     except DocumentServiceError:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

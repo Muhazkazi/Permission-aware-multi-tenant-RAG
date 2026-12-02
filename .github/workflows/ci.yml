@@ -100,3 +100,8 @@ jobs:
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$api_url/health"
           python -m scripts.seed_demo --staging-url "$api_url"
           python -m scripts.run_benchmarks --staging-url "$api_url" --samples 5 --format json
+
+      # The demo runner deliberately rejects databases with extra companies.
+      - name: Exercise competing last-admin changes on MySQL
+        run: |
+          python -c "from app.db.session import get_session_factory; from tests.test_management import exercise_last_admin_race; exercise_last_admin_race(get_session_factory())"

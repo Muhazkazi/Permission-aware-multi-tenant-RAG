@@ -12,6 +12,7 @@ from app.db.models import (
     DocumentPermission,
     DocumentUserPermission,
     Role,
+    Tenant,
     User,
     UserRole,
 )
@@ -53,8 +54,12 @@ def verify_hits(
         return []
     active = (
         session.scalar(
-            select(User.is_active).where(
-                User.tenant_id == tenant_id, User.id == user_id
+            select(User.is_active)
+            .join(User.tenant)
+            .where(
+                Tenant.is_active.is_(True),
+                User.tenant_id == tenant_id,
+                User.id == user_id,
             )
         )
         is True
