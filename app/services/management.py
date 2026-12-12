@@ -25,6 +25,8 @@ from app.db.models import (
 )
 from app.integrations.mail import InvitationMailer
 from app.schemas.management import CompanyInput
+from app.services.auth_limits import account_limit
+from app.services.auth_sessions import revoke_sessions
 from app.services.vector_store import VectorStore
 
 
@@ -207,6 +209,7 @@ def accept_invite(session: Session, token: str, password: str) -> str:
             or not scope.tenant.is_active
         ):
             raise ManagementError(400, invalid)
+        account_limit("invite", scope.tenant.slug, invite.email)
         if invite.first_admin and session.scalar(scope.admins().limit(1)):
             raise ManagementError(400, invalid)
         user = User(
@@ -234,6 +237,7 @@ def set_active(scope: Management, uid: str, active: bool):
     user = scope.user(uid)
     if not active:
         scope.protect_last_admin(user.id)
+        revoke_sessions(scope.db, scope.tenant.id, user.id)
     user.is_active = active
     scope.record("user.reactivate" if active else "user.deactivate", user.id)
 
@@ -248,6 +252,8 @@ def set_membership(scope: Management, uid: str, rid: str, assign: bool):
     if assign and membership is None:
         if uid == scope.actor:
             raise ManagementError(403, "Another admin must assign your roles.")
+        if role.name == "admin" and scope.tenant.require_admin_mfa:
+            revoke_sessions(scope.db, scope.tenant.id, uid)
         scope.db.add(UserRole(tenant_id=scope.tenant.id, user_id=uid, role_id=rid))
     if not assign and membership is not None:
         if role.name == "admin":

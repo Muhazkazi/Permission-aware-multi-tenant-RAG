@@ -27,6 +27,7 @@ class AccessTokenClaims:
     subject: str
     tenant_id: str
     token_id: str
+    session_id: str
     issued_at: datetime
     expires_at: datetime
 
@@ -35,6 +36,7 @@ def create_access_token(
     *,
     user_id: str,
     tenant_id: str,
+    session_id: str,
     settings: Settings | None = None,
     now: datetime | None = None,
 ) -> str:
@@ -52,6 +54,7 @@ def create_access_token(
     )
     claims = {
         "sub": user_id,
+        "sid": session_id,
         "tenant_id": tenant_id,
         "iat": issued_at,
         "exp": expires_at,
@@ -72,7 +75,7 @@ def verify_access_token(
             token,
             secret,
             algorithms=[token_settings.jwt_algorithm],
-            options={"require": ["sub", "tenant_id", "exp", "iat", "jti"]},
+            options={"require": ["sub", "tenant_id", "exp", "iat", "jti", "sid"]},
         )
     except (InvalidTokenError, TypeError, ValueError) as error:
         raise TokenValidationError("Invalid access token.") from error
@@ -81,7 +84,8 @@ def verify_access_token(
     tenant_id = claims.get("tenant_id")
     token_id = claims.get("jti")
     if not all(
-        isinstance(value, str) and value for value in (subject, tenant_id, token_id)
+        isinstance(value, str) and value
+        for value in (subject, tenant_id, token_id, claims.get("sid"))
     ):
         raise TokenValidationError("Invalid access token.")
 
@@ -91,6 +95,7 @@ def verify_access_token(
         subject=subject,
         tenant_id=tenant_id,
         token_id=token_id,
+        session_id=claims["sid"],
         issued_at=issued_at,
         expires_at=expires_at,
     )

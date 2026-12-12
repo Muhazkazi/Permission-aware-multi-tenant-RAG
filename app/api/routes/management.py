@@ -20,6 +20,7 @@ from app.schemas.management import (
     UserView,
 )
 from app.services import management as mgmt
+from app.services.auth_limits import account_limit
 from app.services.vector_store import VectorStore, get_vector_store
 
 router = APIRouter(prefix="/admin", tags=["tenant administration"])
@@ -65,6 +66,8 @@ def invite_user(
 ) -> None:
     with mgmt.admin_transaction(db, admin) as scope:
         slug = scope.tenant.slug
+        account_limit("invite-issuer", scope.tenant.id, scope.actor)
+        account_limit("invite", slug, data.email)
         token = mgmt.issue_invite(scope, data.email)
     mgmt.deliver(mail, data.email, slug, token)
 

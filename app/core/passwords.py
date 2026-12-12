@@ -6,6 +6,19 @@ from pwdlib.exceptions import UnknownHashError
 password_hasher = PasswordHash.recommended()
 
 
+def validate_new_password(value):
+    from zxcvbn.frequency_lists import FREQUENCY_LISTS
+
+    if (
+        len(value) < 12
+        or len(value) > 1024
+        or value.strip().casefold() in FREQUENCY_LISTS["passwords"]
+        or len(set(value)) < 3
+    ):
+        raise ValueError("Choose a less common password of at least 12 characters.")
+    return value
+
+
 def hash_password(password: str) -> str:
     """Hash a non-empty password without storing or logging its plaintext value."""
 

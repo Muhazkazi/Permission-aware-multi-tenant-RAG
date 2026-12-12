@@ -30,6 +30,7 @@ def test_access_token_contains_and_validates_required_claims() -> None:
     token = create_access_token(
         user_id="user-1",
         tenant_id="tenant-1",
+        session_id="family-1",
         settings=_settings(),
     )
 
@@ -51,6 +52,7 @@ def test_expired_and_invalidly_signed_tokens_are_rejected() -> None:
         {
             "sub": "user-1",
             "tenant_id": "tenant-1",
+            "sid": "family-1",
             "jti": "token-1",
             "iat": now - timedelta(minutes=2),
             "exp": now - timedelta(minutes=1),
@@ -61,6 +63,7 @@ def test_expired_and_invalidly_signed_tokens_are_rejected() -> None:
     valid_token = create_access_token(
         user_id="user-1",
         tenant_id="tenant-1",
+        session_id="family-1",
         settings=settings,
     )
 
@@ -81,6 +84,7 @@ def test_token_missing_a_required_claim_is_rejected() -> None:
         {
             "sub": "user-1",
             "tenant_id": "tenant-1",
+            "sid": "family-1",
             "iat": now,
             "exp": now + timedelta(minutes=5),
         },
@@ -99,12 +103,14 @@ def test_missing_or_weak_jwt_secret_is_not_usable() -> None:
         create_access_token(
             user_id="user-1",
             tenant_id="tenant-1",
+            session_id="family-1",
             settings=Settings(_env_file=None),
         )
     with pytest.raises(TokenConfigurationError):
         create_access_token(
             user_id="user-1",
             tenant_id="tenant-1",
+            session_id="family-1",
             settings=Settings(jwt_secret_key="too-short", _env_file=None),
         )
 

@@ -16,6 +16,7 @@ from app.core.config import Settings, get_settings
 from app.core.tokens import create_access_token
 from app.db.models import Document, DocumentChunk, Tenant, User
 from app.services import upload
+from app.services.auth_sessions import new_family
 from app.services.chunking import chunk_text
 from app.services.private_storage import tenant_directory
 
@@ -192,7 +193,11 @@ def test_retries_and_tenant_isolation(uploader, sessions, client, storage):
         )
         session.add(user)
         session.flush()
-        token = create_access_token(user_id=user.id, tenant_id=user.tenant_id)
+        token = create_access_token(
+            user_id=user.id,
+            tenant_id=user.tenant_id,
+            session_id=new_family(session, user, verified=False)[0].id,
+        )
     client.headers["Authorization"] = f"Bearer {token}"
     other = send(b"two")
     assert client.get(f"/documents/{first}").status_code == 404

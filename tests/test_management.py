@@ -128,7 +128,7 @@ def test_operator_bootstrap_and_suspension(client, sessions, mail, monkeypatch, 
     assert client.post("/auth/invitations/accept", json=payload).status_code == 400
     with pytest.raises(SystemExit):
         cli("invite-admin", "--tenant", tid, "--email", "later@example.test")
-    creds = {"tenant_id": tid, "email": email, "password": payload["password"]}
+    creds = {"company_slug": "orchard", "email": email, "password": payload["password"]}
     bearer = client.post("/auth/login", json=creds).json()["access_token"]
     client.headers["Authorization"] = "Bearer " + bearer
     assert client.get("/auth/me").json()["roles"] == ["admin"]
@@ -234,7 +234,7 @@ def test_member_lifecycle_and_role_policy(authorized, sessions, admin, mail):
     )
     assert accept.status_code == 201
     creds = {
-        "tenant_id": accept.json()["tenant_id"],
+        "company_slug": "first",
         "email": email,
         "password": password,
     }
@@ -278,7 +278,10 @@ def test_member_lifecycle_and_role_policy(authorized, sessions, admin, mail):
     for active in (False, True):
         assert client.patch(member_path, json={"is_active": active}).status_code == 204
         client.headers["Authorization"] = member
-        assert client.get("/auth/me").status_code == (200 if active else 401)
+        assert client.get("/auth/me").status_code == 401
+        assert client.post("/auth/login", json=creds).status_code == (
+            200 if active else 401
+        )
         client.headers["Authorization"] = token
 
 

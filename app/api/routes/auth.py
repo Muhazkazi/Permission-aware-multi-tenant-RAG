@@ -2,16 +2,15 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_principal
-from app.core.config import get_settings
 from app.core.principal import AuthenticatedPrincipal
-from app.core.tokens import TokenConfigurationError, create_access_token
 from app.db.session import get_db_session
 from app.schemas.auth import IdentityResponse, LoginRequest, TokenResponse
-from app.services.auth_service import AuthenticationError, authenticate_user
+from app.services.auth_sessions import new_family, requires_factor, verify_factor
+from app.services.browser_auth import credential_scope, denied, session_response
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
@@ -19,29 +18,25 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 @router.post("/login", response_model=TokenResponse)
 def login(
     credentials: LoginRequest,
+    response: Response,
     session: Annotated[Session, Depends(get_db_session)],
 ) -> TokenResponse:
     """Verify tenant-scoped credentials and issue a short-lived access token."""
 
-    try:
-        user = authenticate_user(
-            session,
-            tenant_id=credentials.tenant_id,
-            email=credentials.email,
-            password=credentials.password.get_secret_value(),
+    with credential_scope(session, credentials) as (scope, user):
+        verified = bool(
+            user.totp_enabled
+            and credentials.code
+            and verify_factor(user, credentials.code.get_secret_value())
         )
-        access_token = create_access_token(user_id=user.id, tenant_id=user.tenant_id)
-    except (AuthenticationError, TokenConfigurationError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials.",
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from None
-
-    return TokenResponse(
-        access_token=access_token,
-        expires_in=get_settings().jwt_access_token_expire_minutes * 60,
-    )
+        if verified or not requires_factor(session, scope.tenant, user):
+            family, csrf = new_family(session, user, verified=verified)
+            scope.record("login.success", family.id)
+            if verified:
+                scope.record("mfa.verified", user.id)
+            return session_response(session, response, family, csrf)
+        scope.record("login.factor_denied", user.id)
+    raise denied()
 
 
 @router.get("/me", response_model=IdentityResponse)

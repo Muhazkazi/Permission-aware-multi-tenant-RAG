@@ -7,12 +7,15 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from sqlalchemy import (
+    JSON,
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
     Index,
     String,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -51,6 +54,15 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+    reset_digest: Mapped[str | None] = mapped_column(
+        String(64), index=True, unique=True
+    )
+    reset_expires: Mapped[datetime | None] = mapped_column(DateTime)
+    totp_secret: Mapped[str | None] = mapped_column(String(255))
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    totp_counter: Mapped[int | None] = mapped_column(BigInteger)
+    recovery_hashes: Mapped[list[str] | None] = mapped_column(JSON)
 
     tenant: Mapped[Tenant] = relationship(back_populates="users")
     user_roles: Mapped[list[UserRole]] = relationship(

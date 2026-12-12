@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, String, UniqueConstraint, func, true
+from sqlalchemy import Boolean, DateTime, String, UniqueConstraint, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -37,6 +37,8 @@ class Tenant(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+    require_admin_mfa: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
     users: Mapped[list[User]] = relationship(back_populates="tenant")
     roles: Mapped[list[Role]] = relationship(back_populates="tenant")

@@ -22,7 +22,7 @@ assert "site-packages" in Path(pdf_worker.__file__).parts
 os.chdir("/app")
 assert (
     ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
-    == "20261201_0007"
+    == "20261202_0008"
 )
 for module in (
     "scripts.company",

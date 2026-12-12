@@ -7,7 +7,7 @@ from typing import Iterator
 from unittest.mock import Mock
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 
 from app.api import deps
@@ -16,7 +16,7 @@ from app.api.routes import auth as auth_routes
 from app.core.config import Settings, get_settings
 from app.core.passwords import hash_password
 from app.core.principal import AuthenticatedPrincipal
-from app.core.tokens import create_access_token
+from app.core.tokens import create_access_token, verify_access_token
 from app.db.models import Role, Tenant, User
 from app.db.session import get_db_session
 from app.main import app
@@ -60,34 +60,47 @@ def _active_user(
     )
 
 
-def _client_with_login_session(user: User | None) -> TestClient:
-    """Return a client whose login route receives a non-persistent session double."""
+def _client_with_login_session(sessions, user: User | None) -> TestClient:
+    """Login now persists refresh families, so exercise a real isolated session."""
+    with sessions.begin() as db:
+        db.add(Tenant(id="tenant-1", slug="tenant-1", name="One"))
+        if user is not None:
+            if user.tenant_id != "tenant-1":
+                db.add(Tenant(id=user.tenant_id, slug="other", name="Other"))
+            db.flush()
+            db.add(user)
 
-    app.dependency_overrides[get_db_session] = lambda: _LoginSessionDouble(user)
+    def database():
+        with sessions() as db:
+            yield db
+
+    app.dependency_overrides[get_db_session] = database
     return TestClient(app)
 
 
 def test_login_issues_an_access_token_after_successful_authentication(
     monkeypatch: pytest.MonkeyPatch,
+    sessions,
 ) -> None:
     """A valid tenant, email, and password can receive an access token."""
 
-    monkeypatch.setattr(auth_routes, "create_access_token", lambda **_kwargs: "token")
-    monkeypatch.setattr(auth_routes, "get_settings", lambda: Settings(_env_file=None))
-    client = _client_with_login_session(_active_user())
+    monkeypatch.setenv("JWT_SECRET_KEY", TEST_SECRET)
+    get_settings.cache_clear()
+    client = _client_with_login_session(sessions, _active_user())
 
     response = client.post(
         "/auth/login",
         json={
-            "tenant_id": "tenant-1",
+            "company_slug": "tenant-1",
             "email": "reader@example.test",
             "password": "correct-password",
         },
     )
 
     assert response.status_code == 200
+    assert verify_access_token(response.json()["access_token"]).subject == "user-1"
     assert response.json() == {
-        "access_token": "token",
+        "access_token": response.json()["access_token"],
         "token_type": "bearer",
         "expires_in": 900,
     }
@@ -112,16 +125,16 @@ def test_login_issues_an_access_token_after_successful_authentication(
     ],
 )
 def test_login_rejects_unknown_wrong_disabled_and_tenant_mismatch_credentials(
-    user: User | None, password: str
+    user: User | None, password: str, sessions
 ) -> None:
     """All credential failures produce the same generic response."""
 
-    client = _client_with_login_session(user)
+    client = _client_with_login_session(sessions, user)
 
     response = client.post(
         "/auth/login",
         json={
-            "tenant_id": "tenant-1",
+            "company_slug": "tenant-1",
             "email": "reader@example.test",
             "password": password,
         },
@@ -179,6 +192,7 @@ def test_identity_endpoint_rejects_an_expired_bearer_token(
     expired_token = create_access_token(
         user_id="user-1",
         tenant_id="tenant-1",
+        session_id="family-1",
         settings=Settings(jwt_secret_key=TEST_SECRET, _env_file=None),
         now=datetime.now(timezone.utc) - timedelta(minutes=16),
     )
@@ -220,13 +234,13 @@ def test_identity_roles_are_not_taken_from_token_content(
 @pytest.mark.parametrize(
     "case", ["too_long", "missing_email", "wrong_type", "bad_json"]
 )
-def test_validation_omits_credentials_from_response_and_logs(case, caplog):
-    client = _client_with_login_session(None)
+def test_validation_omits_credentials_from_response_and_logs(case, caplog, sessions):
+    client = _client_with_login_session(sessions, None)
     marker = "private-validation-marker"
     password = marker * 50 if case == "too_long" else marker
     payload = {
         "email": "private@example.test",
-        "tenant_id": "tenant-1",
+        "company_slug": "tenant-1",
         "password": password,
     }
     caplog.set_level("DEBUG")
@@ -254,16 +268,18 @@ def test_validation_omits_credentials_from_response_and_logs(case, caplog):
 
 
 @pytest.mark.parametrize("disabled", [False, True], ids=["unknown", "disabled"])
-def test_ineligible_login_verifies_dummy_hash_and_always_denies(disabled, monkeypatch):
+def test_ineligible_login_verifies_dummy_hash_and_always_denies(
+    disabled, monkeypatch, sessions
+):
     user = _active_user() if disabled else None
     if user is not None:
         user.is_active = False
     verify = Mock(return_value=True)
     monkeypatch.setattr(auth_service, "verify_password", verify)
-    response = _client_with_login_session(user).post(
+    response = _client_with_login_session(sessions, user).post(
         "/auth/login",
         json={
-            "tenant_id": "tenant-1",
+            "company_slug": "tenant-1",
             "email": "reader@example.test",
             "password": "attempt",
         },
@@ -275,15 +291,16 @@ def test_ineligible_login_verifies_dummy_hash_and_always_denies(disabled, monkey
 
 
 @pytest.mark.parametrize("failure", ["login", "bearer"])
-def test_repeated_authentication_failures_have_fresh_exceptions(failure):
+def test_repeated_authentication_failures_have_fresh_exceptions(failure, sessions):
     credentials = LoginRequest(
-        tenant_id="tenant-1", email="reader@example.test", password="attempt"
+        company_slug="tenant-1", email="reader@example.test", password="attempt"
     )
     errors = []
     for _ in range(2):
         with pytest.raises(HTTPException) as caught:
             if failure == "login":
-                auth_routes.login(credentials, _LoginSessionDouble(None))
+                with sessions() as db:
+                    auth_routes.login(credentials, Response(), db)
             else:
                 deps.get_current_principal(None, None)
         errors.append(caught.value)

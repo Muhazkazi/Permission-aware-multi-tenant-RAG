@@ -120,7 +120,7 @@ def credentials(rt, company, persona):
     email = f"{persona}@{company}.example.test"
     password = hmac.digest(rt.key.encode(), email.encode(), "sha256").hex()
     return {
-        "tenant_id": stable_id(company, "tenant"),
+        "company_slug": company,
         "email": email,
         "password": password,
     }

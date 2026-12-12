@@ -1,11 +1,12 @@
 """FastAPI application entry point."""
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.routes.audit import router as audit_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.browser_sessions import router as sessions_router
 from app.api.routes.documents import router as documents_router
 from app.api.routes.management import invites
 from app.api.routes.management import router as management_router
@@ -13,12 +14,14 @@ from app.api.routes.rag import router as rag_router
 from app.api.routes.retrieval import router as retrieval_router
 from app.api.routes.upload import router as upload_router
 from app.core.config import get_settings
+from app.services import auth_limits
 from app.services.management import ManagementError
 
 settings = get_settings()
 
 app = FastAPI(title=settings.app_name, version=settings.app_version)
 app.include_router(auth_router)
+app.include_router(sessions_router)
 app.include_router(audit_router)
 app.include_router(rag_router)
 app.include_router(retrieval_router)
@@ -26,6 +29,42 @@ app.include_router(upload_router)
 app.include_router(documents_router)
 app.include_router(management_router)
 app.include_router(invites)
+
+
+@app.middleware("http")
+async def auth_rate_limit(request: Request, call_next):
+    from starlette.concurrency import run_in_threadpool
+
+    group = auth_limits.GROUPS.get(request.url.path.rstrip("/"))
+    origin = request.headers.get("origin")
+    if (
+        request.method == "POST"
+        and (
+            group
+            or request.url.path
+            in {"/auth/logout", "/auth/refresh", "/auth/logout-everywhere"}
+        )
+        and origin
+        and origin != get_settings().public_origin
+    ):
+        return JSONResponse({"detail": "Cross-origin request denied."}, status_code=403)
+    if group and request.method == "POST":
+        try:
+            await run_in_threadpool(
+                auth_limits.charge,
+                group,
+                "ip",
+                auth_limits.client_ip(request),
+                auth_limits.IP_LIMIT,
+            )
+        except HTTPException as exc:
+            return JSONResponse(
+                {"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers
+            )
+    response = await call_next(request)
+    if request.url.path.startswith("/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.exception_handler(ManagementError)

@@ -64,6 +64,7 @@ try {
         } finally { $stream.Dispose() }
     }
 
+    $env:REDIS_HOST_PORT = '16379'
     $config = Invoke-Demo config --format json | Out-String | ConvertFrom-Json
     $api = $config.services.api
     $dbEnv = $config.services.mysql.environment
@@ -115,7 +116,7 @@ try {
     }
 
     Invoke-Demo build api
-    Invoke-Demo up -d --wait --wait-timeout 180 mysql qdrant
+    Invoke-Demo up -d --wait --wait-timeout 180 mysql qdrant redis
     # The official image initializes rag_demo and its user on first boot.
     # Also handle an existing demo instance missing only the database.
     'CREATE DATABASE IF NOT EXISTS rag_demo;' | docker @compose exec -T mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysql -u root'

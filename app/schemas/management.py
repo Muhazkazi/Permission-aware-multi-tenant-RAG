@@ -2,6 +2,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
+from app.schemas.browser import NewPassword
+
 
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -27,7 +29,7 @@ class InviteInput(Input):
 
 class AcceptInput(Input):
     token: SecretStr = Field(min_length=1, max_length=128)
-    password: SecretStr = Field(min_length=12, max_length=1024)
+    password: NewPassword
 
 
 class RoleInput(Input):

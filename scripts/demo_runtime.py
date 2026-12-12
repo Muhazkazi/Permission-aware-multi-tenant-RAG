@@ -56,6 +56,11 @@ def local_runtime(*, store: VectorStore | None = None):
             "MAX_UPLOAD_BYTES": "5242880",
         }
         with patch.dict(os.environ, env):
+            from fakeredis import FakeRedis
+
+            resources.enter_context(
+                patch("app.services.auth_limits.backend", return_value=FakeRedis())
+            )
             get_settings.cache_clear()
             from app.main import app
 

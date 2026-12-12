@@ -4,10 +4,13 @@ import argparse
 import getpass
 
 from pydantic import ValidationError
+from sqlalchemy import update
 
+from app.db.models import LoginSession
 from app.db.session import get_session_factory
 from app.integrations.mail import get_mailer
 from app.schemas.management import CompanyInput, InviteInput
+from app.services.auth_sessions import revoke_sessions
 from app.services.management import (
     ManagementError,
     company_transaction,
@@ -28,6 +31,9 @@ def main():
         sub.add_argument("--tenant", required=True)
         if operation == "invite-admin":
             sub.add_argument("--email", required=True)
+    policy = commands.add_parser("admin-mfa")
+    policy.add_argument("--tenant", required=True)
+    policy.add_argument("policy", choices=["required", "optional"])
     args = parser.parse_args()
     actor = "operator:" + getpass.getuser()
     try:
@@ -43,6 +49,24 @@ def main():
                 deliver(get_mailer(), email, slug, token)
             else:
                 with company_transaction(session, args.tenant, actor) as scope:
+                    if args.operation == "admin-mfa":
+                        scope.tenant.require_admin_mfa = args.policy == "required"
+                        if scope.tenant.require_admin_mfa:
+                            session.execute(
+                                update(LoginSession)
+                                .where(
+                                    LoginSession.tenant_id == scope.tenant.id,
+                                    LoginSession.user_id.in_(scope.admins()),
+                                    LoginSession.mfa_verified.is_(False),
+                                )
+                                .values(revoked=True)
+                            )
+                        scope.record(
+                            "company.admin_mfa." + args.policy, scope.tenant.id
+                        )
+                        return
+                    if args.operation == "suspend":
+                        revoke_sessions(session, scope.tenant.id)
                     scope.tenant.is_active = args.operation == "reactivate"
                     scope.record("company." + args.operation, args.tenant)
     except ManagementError as exc:

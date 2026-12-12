@@ -1,15 +1,16 @@
 """Database-backed authentication helpers."""
 
+from datetime import datetime, timezone
 from secrets import token_urlsafe
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.passwords import hash_password, verify_password
 from app.core.principal import AuthenticatedPrincipal
 from app.core.tokens import AccessTokenClaims
-from app.db.models import Role, Tenant, User, UserRole
+from app.db.models import LoginSession, Role, Tenant, User, UserRole
 
 _DUMMY_PASSWORD_HASH = hash_password(token_urlsafe(32))
 
@@ -55,10 +56,38 @@ def resolve_authenticated_principal(
     """Resolve a verified token to a current active user, tenant, and role set."""
 
     try:
+        admin = (
+            select(UserRole.user_id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                UserRole.tenant_id == claims.tenant_id,
+                UserRole.user_id == claims.subject,
+                Role.tenant_id == claims.tenant_id,
+                Role.name == "admin",
+            )
+            .exists()
+        )
         user_and_tenant = session.execute(
             select(User, Tenant)
             .join(Tenant, Tenant.id == User.tenant_id)
+            .join(
+                LoginSession,
+                and_(
+                    LoginSession.tenant_id == Tenant.id, LoginSession.user_id == User.id
+                ),
+            )
             .where(
+                LoginSession.id == claims.session_id,
+                LoginSession.revoked.is_(False),
+                or_(
+                    LoginSession.mfa_verified.is_(True),
+                    and_(
+                        User.totp_enabled.is_(False),
+                        or_(Tenant.require_admin_mfa.is_(False), ~admin),
+                    ),
+                ),
+                LoginSession.expires_at
+                > datetime.now(timezone.utc).replace(tzinfo=None),
                 User.id == claims.subject,
                 User.tenant_id == claims.tenant_id,
                 Tenant.is_active.is_(True),
@@ -103,4 +132,6 @@ def resolve_authenticated_principal(
     if any(role.tenant_id != tenant.id for role in roles):
         raise PrincipalResolutionError("Unable to resolve authenticated principal.")
 
-    return AuthenticatedPrincipal(user=user, tenant=tenant, roles=roles)
+    return AuthenticatedPrincipal(
+        user=user, tenant=tenant, roles=roles, session_id=claims.session_id
+    )

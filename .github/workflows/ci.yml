@@ -30,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
+      redis:
+        image: redis:7-alpine
+        ports: ["127.0.0.1:6379:6379"]
       mysql:
         image: mysql:8.4
         env:
@@ -93,7 +96,7 @@ jobs:
       - name: Seed through the staging API and check for leakage
         run: |
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$QDRANT_URL/readyz"
-          uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log &
+          uvicorn app.main:app --no-proxy-headers --host 127.0.0.1 --port 8000 --no-access-log &
           api_pid=$!
           trap 'kill "$api_pid" 2>/dev/null || true' EXIT
           api_url=http://127.0.0.1:8000

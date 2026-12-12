@@ -8,6 +8,10 @@ services:
       - "${API_HOST_BIND:-0.0.0.0}:${API_HOST_PORT:-8000}:8000"
     environment:
       APP_ENV: ${APP_ENV:-development}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:8000}
+      TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      REDIS_URL: redis://redis:6379/0
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       INVITATION_SENDER: ${INVITATION_SENDER:-invites@rag.local}
@@ -31,8 +35,20 @@ services:
     volumes:
       - document_uploads:/var/lib/rag/uploads
     depends_on:
+      redis:
+        condition: service_healthy
       mysql:
         condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
 
   qdrant:
     image: qdrant/qdrant:v1.20.2

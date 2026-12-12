@@ -1,9 +1,12 @@
 """Environment-based application settings."""
 
 from functools import lru_cache
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
+from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -36,6 +39,10 @@ class Settings(BaseSettings):
     llm_model: str = ""
 
     database_url: str | None = None
+    redis_url: str = "redis://127.0.0.1:6379/0"
+    public_origin: str = "http://127.0.0.1:8000"
+    trusted_proxy_ip: str | None = None
+    mfa_encryption_key: SecretStr | None = None
     smtp_host: str = "127.0.0.1"
     smtp_port: int = Field(default=1025, ge=1, le=65535)
     invitation_sender: str = "invites@rag.local"
@@ -47,6 +54,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     @model_validator(mode="after")
@@ -60,8 +68,35 @@ class Settings(BaseSettings):
     def validate_production_jwt_settings(self) -> "Settings":
         """Require a usable signing configuration when running in production."""
 
+        url = urlsplit(self.public_origin)
+        if (
+            not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path
+            or not (
+                url.scheme == "https"
+                or (
+                    url.scheme == "http"
+                    and url.hostname in {"localhost", "127.0.0.1", "::1"}
+                )
+            )
+        ):
+            raise ValueError(
+                "PUBLIC_ORIGIN must be an HTTPS origin or local loopback origin."
+            )
+        if self.trusted_proxy_ip:
+            ip_address(self.trusted_proxy_ip)
+        if self.mfa_encryption_key:
+            Fernet(self.mfa_encryption_key.get_secret_value().encode())
         if self.app_env.lower() in {"production", "prod"}:
             self.require_jwt_secret()
+            if not self.mfa_encryption_key or url.scheme != "https":
+                raise ValueError(
+                    "Production requires HTTPS PUBLIC_ORIGIN and MFA_ENCRYPTION_KEY."
+                )
         return self
 
     def require_jwt_secret(self) -> str:

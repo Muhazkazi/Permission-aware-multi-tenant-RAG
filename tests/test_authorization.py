@@ -71,6 +71,7 @@ def _claims() -> AccessTokenClaims:
         subject="user-1",
         tenant_id="tenant-1",
         token_id="token-1",
+        session_id="family-1",
         issued_at=now,
         expires_at=now + timedelta(minutes=15),
     )

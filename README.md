@@ -198,7 +198,7 @@ pip install -e ".[dev]"
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
 # Generate a secret, for example: python -c "import secrets; print(secrets.token_urlsafe(32))"
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --no-proxy-headers
 ```
 
 The API is available at `http://127.0.0.1:8000`.
@@ -221,14 +221,62 @@ Interactive API documentation is available at `http://127.0.0.1:8000/docs`.
 
 ## Authentication endpoints
 
-`POST /auth/login` accepts `tenant_id`, `email`, and `password`, then returns a
-short-lived bearer token for an existing active user. `GET /auth/me` requires
-that bearer token and returns the authenticated user ID, tenant ID, and current
-database-resolved roles.
+Send `company_slug`, `email` and `password` as JSON to `POST /auth/login`.
+An enrolled account also sends `code` containing a TOTP or an unused recovery
+code. Keep the returned short-lived access token in memory and send it in the
+Authorization bearer header. `GET /auth/me` resolves the active company, user,
+session family and current roles from SQL on each request.
 
-Validation errors return field locations and static messages without submitted
-values. Login performs an Argon2 check for unknown and disabled accounts. Timing
-can still vary, and the API currently has no login rate limiting.
+| Browser operation | Request |
+|---|---|
+| Restore or renew the in-memory access token | `POST /auth/refresh` |
+| End this browser session | `POST /auth/logout` |
+| End every session | `POST /auth/logout-everywhere` with a bearer token |
+| Change password | `POST /auth/password/change` with bearer, `current_password` and `new_password` |
+| Request a reset | `POST /auth/password-reset/request` with company slug and email |
+| Enroll an authenticator | `POST /auth/mfa/setup` with login credentials, then `POST /auth/mfa/confirm` with those credentials and a current code |
+| Disable optional MFA | `POST /auth/mfa/disable` with bearer, password and a fresh factor |
+
+Refresh and logout use a host-only, HttpOnly, Secure, SameSite=Strict cookie.
+Read the companion `__Host-rag-csrf` cookie and send its value in
+`X-CSRF-Token` on both calls. Both cookies require a secure browser context.
+Use the configured loopback origin locally or serve the API over HTTPS.
+Set `PUBLIC_ORIGIN` to the exact browser origin. Serialize refreshes across
+tabs. Presenting an already rotated credential with valid CSRF proof revokes
+the whole family, including outstanding access tokens. Each family expires
+seven days after login. Retain spent credential hashes through family expiry.
+
+Password reset emails use a 20-minute, single-use link. Its secret travels in
+the URL fragment and is submitted in a POST body. Responses to reset requests
+are identical for known and unknown accounts. New passwords require at least
+12 characters and are checked against the bundled common-password dictionary.
+Reset, password change, user deactivation and company suspension revoke sessions.
+
+MFA setup returns an authenticator URI. Confirmation returns eight single-use
+recovery codes to save offline. Confirmation revokes prior sessions and consumes
+the confirming TOTP. Use the next code to log in. Run
+`python -m scripts.company admin-mfa --tenant <uuid> required` to require
+MFA for admins (`optional` relaxes the policy). An unenrolled admin can complete
+setup with credentials before receiving any access token. Password reset preserves
+MFA. Back up the encryption key alongside the database in separate protected storage.
+Production requires an independent Fernet `MFA_ENCRYPTION_KEY` and HTTPS
+`PUBLIC_ORIGIN`. Generate the key with
+`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+in a private terminal. Development derives its encryption key from the JWT secret.
+
+Start Redis and the development mail catcher with
+`docker compose --profile mail up -d redis mailpit`. Mailpit is available on
+loopback port 8025. API replicas must use the same `REDIS_URL`. Login (including
+MFA), invitations and resets each allow 12 attempts per account and 90 per IP
+in five minutes. Denials return 429 with Retry-After. Repeated requests do not
+extend the window. An unavailable limiter fails closed. Run Uvicorn with
+`--no-proxy-headers`. Set `TRUSTED_PROXY_IP` only for an immediate proxy that
+overwrites or appends the real peer address to X-Forwarded-For.
+
+Tenant-attributable session, MFA and password events use the append-only admin
+audit log. Unrecognized companies or random capabilities have no trusted tenant
+for an audit row. Access tokens, cookies, reset links and codes are sensitive.
+Keep request bodies, Cookie, Set-Cookie and Authorization out of proxy logs.
 
 ## Document metadata endpoints
 
@@ -530,7 +578,7 @@ docker compose up --build
 Apply the migration manually after MySQL is healthy:
 
 ```powershell
-docker compose exec api alembic upgrade 20261201_0007
+docker compose exec api alembic upgrade 20261202_0008
 ```
 
 For an existing deployment with healthy MySQL, use the following sequence
@@ -544,7 +592,9 @@ Downgrading removes invitation and management audit history.
 Compose sets `--log-bin-trust-function-creators=1` on MySQL 8.4. This lets a
 trusted migration account with the `TRIGGER` privilege install these triggers
 with binary logging enabled. Apply that server setting to an existing Compose
-instance during a maintenance window before migrating. The MySQL service
+instance during a maintenance window before migrating. Phase 2 revision `20261202_0008` adds session families, hashed refresh credentials,
+password-reset state and MFA settings. Upgrading requires everyone to sign in again.
+Downgrading loses enrollment, recovery and session data. The MySQL service
 reuses its existing named volume. On shared or managed MySQL, have the DBA
 approve trigger installation because the trust setting is server-wide.
 [MySQL binary logging and triggers](https://dev.mysql.com/doc/refman/8.4/en/stored-programs-logging.html)
@@ -552,7 +602,7 @@ approve trigger installation because the trust setting is server-wide.
 ```powershell
 docker compose build api
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261201_0007
+docker compose run --rm --no-deps api alembic upgrade 20261202_0008
 docker compose up -d --no-deps --no-build --force-recreate api
 ```
 
@@ -571,8 +621,7 @@ docker compose exec api python -m scripts.company invite-admin --tenant <company
 Open the development inbox at http://127.0.0.1:8025. Send the invitation
 token and a new password (at least 12 characters) in the JSON body of
 `POST /auth/invitations/accept`. The response contains the tenant UUID
-for the existing `/auth/login` flow. Each company has a unique lowercase
-slug reserved for a later login change.
+for identification. Use the company slug in the invitation email to log in.
 
 The invitation grants access only to the company and email selected by its
 issuer. It expires after 24 hours. Reissuing replaces the old token. The
@@ -608,7 +657,7 @@ docker compose exec api python -m scripts.company reactivate --tenant <company-u
 ```
 
 Suspension blocks login and requests with existing bearer tokens. Reactivation
-restores access for active users, including holders of still-valid tokens.
+restores access for active users, after a fresh login. Sessions revoked during suspension stay revoked.
 Successful management operations write actor, action, target and time to
 `admin_audit_logs` in the same SQL transaction. The MySQL and SQLite triggers
 reject updates and deletes. Restrict DDL and TRUNCATE privileges and access

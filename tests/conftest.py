@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from secrets import token_urlsafe
 
 import pytest
+from fakeredis import FakeRedis
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 from sqlalchemy import create_engine
@@ -16,8 +17,16 @@ from app.db.base import Base
 from app.db.models import Tenant, User
 from app.db.session import create_session_factory, get_db_session
 from app.main import app
+from app.services import auth_limits
 from app.services.embeddings import get_embeddings, local_embeddings
 from app.services.vector_store import VectorStore, get_vector_store
+
+
+@pytest.fixture(autouse=True)
+def isolated_rate_limits(monkeypatch):
+    client = FakeRedis()
+    monkeypatch.setattr(auth_limits, "backend", lambda: client)
+    return client
 
 
 @pytest.fixture
@@ -76,7 +85,7 @@ def credentials(sessions) -> dict[str, str]:
     password = token_urlsafe(24)
     with sessions.begin() as session:
         reader = User(
-            tenant=Tenant(name="First"),
+            tenant=Tenant(name="First", slug="first"),
             email="reader@example.test",
             password_hash=hash_password(password),
         )
@@ -91,6 +100,13 @@ def credentials(sessions) -> dict[str, str]:
 
 @pytest.fixture
 def reader_token(client, credentials) -> str:
-    response = client.post("/auth/login", json=credentials)
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": credentials["email"],
+            "password": credentials["password"],
+            "company_slug": "first",
+        },
+    )
     assert response.status_code == 200
     return response.json()["access_token"]

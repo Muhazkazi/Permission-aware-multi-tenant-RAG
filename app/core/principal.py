@@ -15,6 +15,8 @@ class AuthenticatedPrincipal:
     tenant: Tenant
     roles: tuple[Role, ...]
 
+    session_id: str | None = None
+
     @property
     def tenant_id(self) -> str:
         """Return the only tenant scope available to the current request."""

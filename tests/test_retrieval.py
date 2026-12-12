@@ -17,6 +17,7 @@ from app.db.models import (
     User,
     UserRole,
 )
+from app.services.auth_sessions import new_family
 from app.services.embeddings import Embeddings, local_embeddings
 
 
@@ -51,7 +52,9 @@ def actor(sessions, tenant_id=None):
         session.add(user)
         session.flush()
         return user.id, "Bearer " + create_access_token(
-            user_id=user.id, tenant_id=user.tenant_id
+            user_id=user.id,
+            tenant_id=user.tenant_id,
+            session_id=new_family(session, user, verified=False)[0].id,
         )
 
 
