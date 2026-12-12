@@ -2,33 +2,41 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_verified_claims
+from app.core.config import get_settings
 from app.core.tokens import AccessTokenClaims
 from app.db.models import Document
 from app.db.models.document import DocumentStatus
 from app.db.session import get_db_session
 from app.schemas.document_management import (
     AccessChange,
+    AccessImpact,
     AdminDocument,
+    BrowseDocuments,
     ChangeResult,
     ClassificationChange,
     Confirmation,
+    DocumentPage,
     GrantView,
     LifecycleView,
+    ProposedChange,
+    Recipient,
     RecipientKind,
+    RecipientSearch,
     RenameDocument,
 )
 from app.schemas.documents import DocumentResponse
+from app.services.document_impact import check_preview, preview
 from app.services.document_management import (
     finish_sync,
     manage_document,
     management_scope,
     status_document,
 )
-from app.services.document_service import list_document_metadata
+from app.services.document_service import browse_documents, list_document_metadata
 from app.services.management import ManagementError
 from app.services.vector_store import VectorStore, get_vector_store
 
@@ -36,6 +44,45 @@ router = APIRouter(tags=["document management"])
 Claims = Annotated[AccessTokenClaims, Depends(get_verified_claims)]
 DB = Annotated[Session, Depends(get_db_session)]
 Store = Annotated[VectorStore, Depends(get_vector_store)]
+Version = Annotated[str | None, Header(alias="X-Access-Version", max_length=64)]
+
+
+@router.post("/documents/browse")
+def browse(
+    options: BrowseDocuments, claims: Claims, db: DB, response: Response
+) -> DocumentPage:
+    """Keep search terms out of URLs and access logs."""
+    response.headers["Cache-Control"] = "no-store"
+    with management_scope(db, claims) as (scope, principal):
+        result = browse_documents(
+            db, principal, options, get_settings().max_upload_bytes
+        )
+        if "admin" in principal.role_names:
+            scope.record("document.list", scope.tenant.id)
+        return result
+
+
+@router.post("/documents/{document_id}/recipients")
+def recipients(
+    document_id: str,
+    options: RecipientSearch,
+    claims: Claims,
+    db: DB,
+    response: Response,
+) -> list[Recipient]:
+    response.headers["Cache-Control"] = "no-store"
+    with manage_document(db, claims, document_id) as manager:
+        manager.scope.record("document.recipients", manager.doc.id)
+        return manager.recipients(options)
+
+
+@router.post("/documents/{document_id}/impact")
+def access_impact(
+    document_id: str, change: ProposedChange, claims: Claims, db: DB, response: Response
+) -> AccessImpact:
+    response.headers["Cache-Control"] = "no-store"
+    with manage_document(db, claims, document_id) as manager:
+        return preview(manager, change)
 
 
 def _lifecycle(doc: Document) -> LifecycleView:
@@ -56,9 +103,12 @@ def document_status(
 
 
 @router.delete("/documents/{document_id}", status_code=202)
-def delete_document(document_id: str, claims: Claims, db: DB) -> LifecycleView:
+def delete_document(
+    document_id: str, claims: Claims, db: DB, version: Version = None
+) -> LifecycleView:
     """Commit the tombstone and durable cleanup request before returning."""
     with manage_document(db, claims, document_id, include_deleted=True) as manager:
+        check_preview(manager, version, kind="delete", value="")
         manager.mark_deleted()
         return _lifecycle(manager.doc)
 
@@ -87,7 +137,10 @@ def admin_documents(
 
 
 @router.get("/documents/{document_id}/grants")
-def grants(document_id: str, claims: Claims, db: DB, store: Store) -> GrantView:
+def grants(
+    document_id: str, claims: Claims, db: DB, store: Store, response: Response
+) -> GrantView:
+    response.headers["Cache-Control"] = "no-store"
     with manage_document(db, claims, document_id) as manager:
         result = manager.grants()
     return finish_sync(db, store, claims.tenant_id, result)
@@ -112,10 +165,12 @@ def _edit(
     kind: str,
     value: str,
     options: AccessChange,
+    version: str | None,
     *,
     revoke: bool = False,
 ) -> ChangeResult:
     with manage_document(db, claims, document_id) as manager:
+        check_preview(manager, version, kind=kind, value=value, revoke=revoke)
         approval_id = manager.change(kind, value, options, revoke=revoke)
         result = ChangeResult(
             document_id=manager.doc.id,
@@ -137,8 +192,11 @@ def grant(
     db: DB,
     store: Store,
     response: Response,
+    version: Version = None,
 ) -> ChangeResult:
-    return _edit(document_id, claims, db, store, response, kind, recipient_id, data)
+    return _edit(
+        document_id, claims, db, store, response, kind, recipient_id, data, version
+    )
 
 
 @router.delete("/documents/{document_id}/grants/{kind}/{recipient_id}")
@@ -150,6 +208,7 @@ def revoke(
     db: DB,
     store: Store,
     response: Response,
+    version: Version = None,
 ) -> ChangeResult:
     return _edit(
         document_id,
@@ -160,6 +219,7 @@ def revoke(
         kind,
         recipient_id,
         AccessChange(),
+        version,
         revoke=True,
     )
 
@@ -172,6 +232,7 @@ def classify(
     db: DB,
     store: Store,
     response: Response,
+    version: Version = None,
 ) -> ChangeResult:
     return _edit(
         document_id,
@@ -182,6 +243,7 @@ def classify(
         "classification",
         data.classification,
         data,
+        version,
     )
 
 
@@ -193,8 +255,10 @@ def approve(
     claims: Claims,
     db: DB,
     store: Store,
+    version: Version = None,
 ) -> ChangeResult:
     with manage_document(db, claims, document_id) as manager:
+        check_preview(manager, version, kind="approval", value=approval_id)
         manager.approve(approval_id, data.confirm)
         result = ChangeResult(
             document_id=manager.doc.id, sync_pending=manager.doc.acl_sync_pending

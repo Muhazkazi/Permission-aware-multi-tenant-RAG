@@ -2,14 +2,16 @@
 
 from uuid import uuid4
 
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.classification import Classification
 from app.core.principal import AuthenticatedPrincipal
-from app.db.models import Document, DocumentPermission, DocumentUserPermission
+from app.db.models import Document, DocumentPermission, DocumentUserPermission, User
 from app.db.models.document import DocumentStatus
+from app.schemas.document_management import BrowseDocuments, DocumentPage, DocumentRow
+from app.schemas.documents import DocumentResponse
 from app.services.auth_sessions import now
 
 
@@ -124,6 +126,71 @@ def list_document_metadata(
         .order_by(Document.created_at.desc(), Document.id.desc())
         .limit(limit)
         .offset(offset)
+    )
+
+
+def browse_documents(
+    db: Session,
+    principal: AuthenticatedPrincipal,
+    options: BrowseDocuments,
+    max_upload_bytes: int,
+) -> DocumentPage:
+    """Apply the visibility predicate to both counts and rows, before pagination."""
+    admin = "admin" in principal.role_names
+    readable = and_(
+        Document.status == DocumentStatus.READY,
+        _document_access_condition(principal),
+    )
+    query = (
+        select(Document, User.email, readable)
+        .join(Document.owner)
+        .where(
+            Document.tenant_id == principal.tenant_id,
+            User.tenant_id == principal.tenant_id,
+            Document.status != DocumentStatus.DELETED,
+        )
+    )
+    if not admin:
+        query = query.where(or_(Document.owner_user_id == principal.user.id, readable))
+    if options.classification:
+        query = query.where(Document.classification == options.classification)
+    if options.status:
+        query = query.where(Document.status == options.status)
+    if options.search:
+        query = query.where(
+            or_(
+                Document.name.icontains(options.search, autoescape=True),
+                User.email.icontains(options.search, autoescape=True),
+            )
+        )
+    order = {
+        "name": func.lower(Document.name),
+        "classification": Document.classification,
+        "owner": func.lower(User.email),
+        "status": Document.status,
+        "updated": Document.updated_at,
+    }[options.sort]
+    total = db.scalar(query.with_only_columns(func.count(), maintain_column_froms=True))
+    rows = db.execute(
+        query.order_by(
+            order.desc() if options.direction == "desc" else order, Document.id
+        )
+        .limit(options.limit)
+        .offset(options.offset)
+    )
+    return DocumentPage(
+        items=[
+            DocumentRow(
+                **DocumentResponse.from_document(doc).model_dump(),
+                owner=email,
+                can_manage=admin or doc.owner_user_id == principal.user.id,
+                can_read=allowed,
+            )
+            for doc, email, allowed in rows
+        ],
+        total=total,
+        can_upload=True,
+        max_upload_bytes=max_upload_bytes,
     )
 
 

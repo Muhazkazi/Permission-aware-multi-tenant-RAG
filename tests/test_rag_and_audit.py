@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta
 from unittest.mock import Mock
 
@@ -9,7 +10,14 @@ from app.core.config import Settings
 from app.db.models import RetrievalAuditLog, Role, User, UserRole
 from app.main import app
 from app.services.document_acl import AclSyncPending, change_read_grant
-from app.services.llm import REFUSAL, HttpProvider, LocalProvider, get_provider
+from app.services.llm import (
+    REFUSAL,
+    HttpProvider,
+    LocalProvider,
+    Passage,
+    Selection,
+    get_provider,
+)
 from tests.test_retrieval import actor, upload
 from tests.test_retrieval import authorized as authorized
 
@@ -44,6 +52,10 @@ def test_grounded_citations_and_audit_scope(authorized, sessions, credentials):
     assert citation["document_id"] == doc
     assert citation["filename"] == "notes.txt" and citation["chunk_index"] == 0
     assert citation["chunk_id"] and isinstance(citation["score"], float)
+    assert citation["classification"] == "confidential"
+    assert result["passages"] == [
+        {"chunk_id": citation["chunk_id"], "quote": "The launch code is blue."}
+    ]
     assert result["answer"] == f"The launch code is blue. [{doc}/0]"
     assert result["latency_ms"] == pytest.approx(
         result["retrieval_ms"] + result["generation_ms"]
@@ -162,7 +174,55 @@ def test_failed_audit_prevents_model_call(authorized, monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: model)
     monkeypatch.setattr(Session, "commit", Mock(side_effect=RuntimeError))
     assert authorized.post("/rag/query", json={"query": "hello"}).status_code == 503
+    assert (
+        authorized.post(
+            "/rag/query",
+            json={"query": "hello"},
+            headers={"Accept": "application/x-ndjson"},
+        ).status_code
+        == 503
+    )
     spy.assert_not_called()
+
+
+def test_stream_keeps_verified_passage_order_and_rejects_partial_evidence(
+    authorized, monkeypatch
+):
+    first = "First line.\n[untrusted/0] <b>Text</b>."
+    second = "Second line."
+    doc = upload(authorized, first + " " + second + " Unselected.")
+    model = LocalProvider()
+    selected = [
+        Passage(document_id=doc, chunk_index=0, quote=text) for text in [second, first]
+    ]
+    choose = Mock(return_value=Selection(sources=selected))
+    monkeypatch.setattr(model, "select", choose)
+    monkeypatch.setitem(app.dependency_overrides, get_provider, lambda: model)
+
+    def stream():
+        response = authorized.post(
+            "/rag/query",
+            headers={"Accept": "application/x-ndjson"},
+            json={"query": "line"},
+        )
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["content-type"] == "application/x-ndjson"
+        progress, result = map(json.loads, response.iter_lines())
+        assert progress == {"stage": "generating"}
+        return result
+
+    result = stream()
+    (citation,) = result["citations"]
+    assert result["passages"] == [
+        {"chunk_id": citation["chunk_id"], "quote": text} for text in [second, first]
+    ]
+    assert "Unselected" not in str(result)
+    selected[1].quote = "invented"
+    rejected = stream()
+    assert rejected["passages"] == rejected["citations"] == []
+    assert rejected["answer"] == REFUSAL
+    choose.side_effect = RuntimeError("private")
+    assert stream() == {"error": "generation_failed"}
 
 
 @pytest.mark.parametrize("forged", [True, False])

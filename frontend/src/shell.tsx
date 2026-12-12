@@ -1,38 +1,42 @@
 import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, NavLink, useMatch, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Building2,
+  Files,
   MonitorOff,
   ChevronDown,
-  CircleCheck,
-  LayoutDashboard,
+  MessageSquareText,
   LogOut,
   Menu,
   UserRound,
 } from "lucide-react";
 import { DropdownMenu as MenuUI } from "radix-ui";
 import { identity, logout, type Schema } from "./lib/session";
-import {
-  Button,
-  Drawer,
-  EmptyState,
-  ErrorState,
-  Skeleton,
-} from "./components/ui";
+import { Button, Drawer, ErrorState, Skeleton } from "./components/ui";
 import { Logo, Masthead, PageHeader, ThemeButton } from "./components/layout";
+import { Ask } from "./ask";
+import { Documents } from "./documents";
 
 function Navigation() {
   return (
     <nav aria-label="Workspace">
-      <a
-        className="flex items-center gap-3 px-3 py-3 rounded-md bg-primary/5"
-        href="/"
-        aria-current="page"
-      >
-        <LayoutDashboard />
-        Workspace
-      </a>
+      {(
+        [
+          ["/", "Ask", MessageSquareText],
+          ["/documents", "Documents", Files],
+        ] as const
+      ).map(([to, name, Icon]) => (
+        <NavLink
+          key={to}
+          to={to}
+          end
+          className="flex items-center gap-3 px-3 py-3 rounded-md text-muted hover:no-underline hover:bg-bg aria-[current=page]:bg-primary/5 aria-[current=page]:text-primary"
+          onClick={(event) => event.currentTarget.closest("dialog")?.close()}
+        >
+          <Icon /> {name}
+        </NavLink>
+      ))}
     </nav>
   );
 }
@@ -89,6 +93,7 @@ function Workspace({
   user: Schema["IdentityResponse"];
   end: (all: boolean) => void;
 }) {
+  const documents = useMatch("/documents");
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="bg-surface border-r hidden md:block p-4">
@@ -111,25 +116,7 @@ function Workspace({
           <ThemeButton />
           <AccountMenu email={user.email} end={end} />
         </header>
-        <main className="region">
-          <PageHeader
-            title="Workspace"
-            description="Your company account and current session."
-          />
-          <div className="reading bg-surface border rounded-card p-6 sm:p-8">
-            <EmptyState title="You’re signed in" icon={CircleCheck}>
-              <p className="wrap-anywhere min-w-0 text-muted">
-                You’re using{" "}
-                <strong className="font-medium text-ink">{user.email}</strong>.
-                To switch accounts, sign out first.
-              </p>
-              <Button variant="outline" onClick={() => end(false)}>
-                <LogOut />
-                Sign out
-              </Button>
-            </EmptyState>
-          </div>
-        </main>
+        <main className="region">{documents ? <Documents /> : <Ask />}</main>
       </div>
     </div>
   );
@@ -179,7 +166,11 @@ export function Shell() {
       </>
     );
   return user.data ? (
-    <Workspace user={user.data} end={end} />
+    <Workspace
+      key={user.data.tenant_id + "/" + user.data.user_id}
+      user={user.data}
+      end={end}
+    />
   ) : (
     <Navigate replace to="/sign-in" />
   );

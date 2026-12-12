@@ -30,7 +30,11 @@ export class ApiError extends Error {
     super("Request failed");
   }
 }
-async function request<T>(path: AuthPath, options: RequestInit): Promise<T> {
+type DocumentPath = `/documents/${string}` | `/admin/documents/${string}`;
+async function send(
+  path: AuthPath | "/rag/query" | DocumentPath,
+  options: RequestInit,
+) {
   const response = await fetch(path, {
     credentials: "same-origin",
     cache: "no-store",
@@ -38,6 +42,10 @@ async function request<T>(path: AuthPath, options: RequestInit): Promise<T> {
     ...options,
   });
   if (!response.ok) throw new ApiError(response.status);
+  return response;
+}
+async function request<T>(path: AuthPath, options: RequestInit): Promise<T> {
+  const response = await send(path, options);
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
@@ -67,7 +75,8 @@ function clear() {
 if (channel)
   channel.onmessage = () => {
     clear();
-    if (location.pathname === "/") location.replace("/sign-in");
+    if (location.pathname === "/" || /^\/documents\/?$/.test(location.pathname))
+      location.replace("/sign-in");
   };
 function rotate(path: "/auth/refresh" | "/auth/logout") {
   const proof = csrf();
@@ -148,6 +157,8 @@ export async function identity() {
       last &&
       (last.tenant_id !== user.tenant_id || last.user_id !== user.user_id)
     ) {
+      // Also unmount the workspace when Ask checked identity outside useQuery.
+      cache.setQueryData(["identity"], null);
       clear();
       return null;
     }
@@ -162,6 +173,110 @@ export async function identity() {
       cache.removeQueries({ predicate: (q) => q.queryKey[0] !== "identity" });
       cache.getMutationCache().clear();
       return null;
+    }
+    throw error;
+  }
+}
+
+// Never replay a question under a different account, even if /auth/me failed
+// after a successful cookie rotation.
+async function verifyForReplay(start: number) {
+  try {
+    if (!(await identity())) throw new ApiError(401);
+  } catch (error) {
+    if (epoch === start) access = undefined;
+    throw error;
+  }
+}
+
+async function readAnswer(response: Response, onGenerating: () => void) {
+  let result: Schema["RagResponse"];
+  if (
+    response.headers.get("Content-Type")?.startsWith("application/x-ndjson")
+  ) {
+    // The server starts this response only after the retrieval audit commits.
+    onGenerating();
+    const [progress, data] = (await response.text()).split("\n");
+    if (JSON.parse(progress).stage !== "generating") throw new ApiError(503);
+    result = JSON.parse(data);
+  } else {
+    result = await response.json();
+  }
+  if (!Array.isArray(result.passages) || !Array.isArray(result.citations))
+    throw new ApiError(503);
+  return result;
+}
+
+export async function ask(
+  query: string,
+  signal: AbortSignal,
+  onGenerating: () => void,
+): Promise<Schema["RagResponse"]> {
+  return authenticated(
+    "/rag/query",
+    {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/x-ndjson",
+      },
+      body: JSON.stringify({ query }),
+    },
+    (response) => readAnswer(response, onGenerating),
+  );
+}
+
+export function documentRequest<T>(
+  path: DocumentPath,
+  options: RequestInit = {},
+) {
+  return authenticated<T>(path, options, (response) => response.json());
+}
+
+async function authenticated<T>(
+  path: DocumentPath | "/rag/query",
+  options: RequestInit,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  const start = epoch;
+  const initial = access;
+  const { signal } = options;
+  const perform = () => {
+    signal?.throwIfAborted();
+    if (epoch !== start || !access) throw new ApiError(401);
+    return send(path, {
+      ...options,
+      headers: { ...options.headers, Authorization: "Bearer " + access },
+    });
+  };
+  try {
+    let response;
+    try {
+      response = await perform();
+    } catch (error) {
+      if (
+        !(error instanceof ApiError && error.status === 401) ||
+        epoch !== start
+      )
+        throw error;
+      signal?.throwIfAborted();
+      if (access === initial) access = undefined;
+      await verifyForReplay(start);
+      response = await perform();
+    }
+    const result = await read(response);
+    signal?.throwIfAborted();
+    if (epoch !== start) throw new ApiError(401);
+    return result;
+  } catch (error) {
+    if (
+      epoch === start &&
+      error instanceof ApiError &&
+      (error.status === 401 || (path === "/rag/query" && error.status === 403))
+    ) {
+      access = undefined;
+      cache.setQueryData(["identity"], null);
     }
     throw error;
   }

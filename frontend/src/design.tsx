@@ -1,10 +1,22 @@
 import { useContext, useState } from "react";
 import { Mail, ShieldCheck } from "lucide-react";
 import { Appearance, Masthead, PageHeader } from "./components/layout";
+import { Answer, QuestionBox } from "./ask";
+import {
+  ClassificationChoices,
+  Status,
+  type Level,
+  type Row,
+} from "./documents/controls";
+import { FileDrop } from "./documents/upload";
+import { DocumentDetails } from "./documents/details";
+import { ImpactSummary } from "./documents/confirm";
+import { DocumentList } from "./documents";
 import {
   Badge,
   Button,
   Dialog,
+  DialogPanel,
   Drawer,
   EmptyState,
   ErrorState,
@@ -21,6 +33,23 @@ function Samples({ dark }: { dark: boolean }) {
   const [page, setPage] = useState(1);
   const [toast, setToast] = useState(false);
   const [retry, setRetry] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState<File>();
+  const [level, setLevel] = useState<Level>("confidential");
+  const [details, setDetails] = useState(false);
+  const example: Row = {
+    document_id: "sample",
+    name: "Travel policy.pdf",
+    owner: "alex@example.test",
+    classification: level,
+    status: "ready",
+    can_read: true,
+    can_manage: true,
+    content_type: "application/pdf",
+    created_at: "2026-01-02T12:00:00",
+    updated_at: "2026-02-03T12:00:00",
+  };
   const theme = dark ? "Dark" : "Light";
   return (
     <section
@@ -140,6 +169,59 @@ function Samples({ dark }: { dark: boolean }) {
         <ShieldCheck />
         Account verified
       </p>
+      <h3>Ask and citations</h3>
+      <QuestionBox
+        draft={draft}
+        setDraft={setDraft}
+        showExamples={!busy}
+        stage={busy ? "searching" : undefined}
+        submit={() => setBusy(true)}
+        cancel={() => setBusy(false)}
+      />
+      <Answer
+        passages={[
+          {
+            number: 1,
+            filename: "Travel policy.pdf",
+            classification: "internal",
+            quote: "Submit expense reports within 30 days of travel.",
+          },
+        ]}
+      />
+      <Answer passages={[]} />
+      <h3>Documents</h3>
+      <div className="flex flex-wrap gap-4">
+        <Status status="queued" />
+        <Status status="processing" />
+        <Status status="ready" />
+        <Status status="failed" />
+      </div>
+      <FileDrop file={file} select={setFile} limit={5 * 1024 * 1024} />
+      <ClassificationChoices value={level} onChange={setLevel} />
+      <DocumentList
+        items={[example]}
+        options={{
+          sort: "updated",
+          direction: "desc",
+          search: "",
+          limit: 10,
+          offset: 0,
+        }}
+        sort={() => {}}
+        open={() => setDetails(true)}
+      />
+      {details && (
+        <DialogPanel
+          title="Document details"
+          drawer="right"
+          onDismiss={() => setDetails(false)}
+        >
+          <DocumentDetails row={example} />
+        </DialogPanel>
+      )}
+      <Dialog title="Remove grant" trigger="Preview access change">
+        <ImpactSummary impact={{ gained: 0, lost: 3 }} />
+      </Dialog>
     </section>
   );
 }

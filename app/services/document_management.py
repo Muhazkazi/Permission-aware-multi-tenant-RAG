@@ -4,19 +4,21 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from app.core.classification import Classification
 from app.core.tokens import AccessTokenClaims
-from app.db.models import Document, DocumentApproval, User, UserRole
+from app.db.models import Document, DocumentApproval, Role, User, UserRole
 from app.db.models.document import DocumentStatus
 from app.schemas.document_management import (
     AccessChange,
     ChangeResult,
     GrantView,
     PendingApproval,
+    Recipient,
+    RecipientSearch,
 )
 from app.services import document_acl as acl
 from app.services.auth_service import (
@@ -133,20 +135,88 @@ class DocumentManager:
             DocumentApproval.document_id == self.doc.id,
         )
 
+    def recipients(self, options: RecipientSearch) -> list[Recipient]:
+        """A bounded directory scoped to the manager's locked document."""
+        users = options.kind == "users"
+        model, label = (User, User.email) if users else (Role, Role.name)
+        query = select(model.id, label).where(model.tenant_id == self.doc.tenant_id)
+        if users:
+            query = query.where(User.is_active.is_(True))
+        if options.search.strip():
+            query = query.where(
+                label.icontains(options.search.strip(), autoescape=True)
+            )
+        rows = self.scope.db.execute(query.order_by(label, model.id).limit(25))
+        return [Recipient(id=key, label=name) for key, name in rows]
+
     def grants(self) -> GrantView:
         doc = self.doc
-        pending = []
+        requests = []
         if self.admin:
-            rows = self.scope.db.scalars(
-                self._requests().where(DocumentApproval.expires_at > now())
+            requests = self.scope.db.scalars(
+                self._requests().where(
+                    DocumentApproval.expires_at > now(),
+                    DocumentApproval.requester_id.in_(self.scope.admins()),
+                    or_(
+                        DocumentApproval.kind != "roles",
+                        exists().where(
+                            UserRole.tenant_id == doc.tenant_id,
+                            UserRole.user_id == DocumentApproval.requester_id,
+                            UserRole.role_id == DocumentApproval.value,
+                        ),
+                    ),
+                )
+            ).all()
+        user_ids = sorted(p.user_id for p in doc.user_permissions)
+        role_ids = sorted(p.role_id for p in doc.permissions)
+        users = dict(
+            self.scope.db.execute(
+                select(User.id, User.email).where(
+                    User.tenant_id == doc.tenant_id,
+                    User.id.in_(user_ids + [r.requester_id for r in requests]),
+                )
+            ).all()
+        )
+        roles = dict(
+            self.scope.db.execute(
+                select(Role.id, Role.name).where(
+                    Role.tenant_id == doc.tenant_id,
+                    Role.id.in_(
+                        role_ids + [r.value for r in requests if r.kind == "roles"]
+                    ),
+                )
+            ).all()
+        )
+        pending = []
+        for row in requests:
+            label = (
+                roles.get(row.value)
+                if row.kind == "roles"
+                else users.get(row.value)
+                if row.kind == "users"
+                else row.value
             )
-            pending = [PendingApproval.model_validate(row) for row in rows]
+            if label is not None:
+                pending.append(
+                    PendingApproval(
+                        id=row.id,
+                        kind=row.kind,
+                        value=row.value,
+                        requester_id=row.requester_id,
+                        requester=users[row.requester_id],
+                        can_approve=row.requester_id != self.scope.actor,
+                        expires_at=row.expires_at,
+                        label=label,
+                    )
+                )
         self.scope.record("document.grants.list", doc.id)
         return GrantView(
             document_id=doc.id,
             classification=doc.classification,
-            user_ids=sorted(p.user_id for p in doc.user_permissions),
-            role_ids=sorted(p.role_id for p in doc.permissions),
+            user_ids=user_ids,
+            role_ids=role_ids,
+            users=[Recipient(id=uid, label=users[uid]) for uid in user_ids],
+            roles=[Recipient(id=rid, label=roles[rid]) for rid in role_ids],
             pending_approvals=pending,
             sync_pending=doc.acl_sync_pending,
         )
@@ -189,7 +259,7 @@ class DocumentManager:
         )
         return row.id
 
-    def approve(self, approval_id: str, confirm: bool):
+    def approval(self, approval_id: str) -> DocumentApproval:
         scope = self.scope
         if not self.admin:
             raise ManagementError(403, "Administrator required.")
@@ -212,11 +282,37 @@ class DocumentManager:
             is None
         ):
             raise ManagementError(409, "Requester no longer belongs to this role.")
+        return row
+
+    def approve(self, approval_id: str, confirm: bool):
+        scope = self.scope
+        row = self.approval(approval_id)
         _confirm(confirm)
         scope.record(
             "document.self_grant.approve", f"{self.doc.id}/{row.id}/{row.requester_id}"
         )
         self.change(row.kind, row.value, AccessChange(confirm=True), approved=row)
+
+    def requirement(self, kind: str, value: str) -> str:
+        scope, doc = self.scope, self.doc
+        if not self.admin:
+            return "confirm"
+        if kind == "classification":
+            own = (
+                doc.classification == Classification.CONFIDENTIAL
+                and doc.owner_user_id != scope.actor
+            )
+        elif kind == "users":
+            own = value == scope.actor
+        else:
+            own = (
+                scope.db.get(UserRole, (doc.tenant_id, scope.actor, value)) is not None
+            )
+        if not own:
+            return "confirm"
+        if scope.db.scalar(scope.admins().where(User.id != scope.actor)) is not None:
+            return "approval"
+        return "reason"
 
     def change(
         self,
@@ -237,25 +333,14 @@ class DocumentManager:
                 return None
             if _widens(db, doc, level):
                 _confirm(options.confirm)
-            # Admins already qualify for internal and public visibility.
-            self_grant = (
-                doc.classification == Classification.CONFIDENTIAL
-                and doc.owner_user_id != scope.actor
-            )
             action = "document.classify"
         else:
             if kind == "users":
                 recipient = scope.user(value)
                 exists = any(p.user_id == recipient.id for p in doc.user_permissions)
-                self_grant = recipient.id == scope.actor
             elif kind == "roles":
                 recipient = scope.role(value)
                 exists = any(p.role_id == recipient.id for p in doc.permissions)
-                # Even a membership added since login must restrict self-grants.
-                self_grant = (
-                    db.get(UserRole, (doc.tenant_id, scope.actor, recipient.id))
-                    is not None
-                )
             else:
                 raise ManagementError(409, "Invalid change.")
             value = recipient.id
@@ -266,8 +351,9 @@ class DocumentManager:
             action = "document.revoke" if revoke else "document.grant"
 
         reason = None
-        if self.admin and self_grant and not revoke and approved is None:
-            if db.scalar(scope.admins().where(User.id != scope.actor)) is not None:
+        requirement = self.requirement(kind, value)
+        if requirement != "confirm" and not revoke and approved is None:
+            if requirement == "approval":
                 if not options.request_approval:
                     raise ManagementError(
                         403, "Another admin must approve this self-grant."

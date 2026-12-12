@@ -169,7 +169,7 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   await page.getByRole("alert").waitFor();
   await shot("session-error");
   await page.getByText("Try again").click();
-  await page.getByText("You’re signed in").waitFor();
+  await page.getByRole("heading", { name: "Ask" }).waitFor();
   await shot("workspace");
   await page.getByLabel("Account menu").click();
   await shot("menu");
@@ -179,7 +179,93 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
     await shot("drawer");
     await page.keyboard.press("Escape");
   }
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  const box = page.getByLabel("Your question");
+  const send = page.getByRole("button", { name: "Ask", exact: true });
+  await expect(send).toBeDisabled();
+  await page.getByText("How do I submit an expense report?").click();
+  await expect(page.getByText("Example questions")).toHaveCount(0);
+  await expect(box).toBeFocused();
+  await box.press("Shift+Enter");
+  await box.pressSequentially("When is it due?");
+  await expect(box).toHaveValue(
+    "How do I submit an expense report?\nWhen is it due?",
+  );
+  await shot("ask-draft");
+  let finish!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(
+    "**/rag/query",
+    async (route) => {
+      await hold;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await box.press("Enter");
+  await page.getByText("Searching your documents…").waitFor();
+  await shot("ask-search");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  finish();
+  await expect(box).toBeEditable();
+  await expect(box).toBeFocused();
+  await page.route(
+    "**/rag/query",
+    (route) => route.fulfill({ status: 503, json: {} }),
+    { times: 1 },
+  );
+  await send.click();
+  await page.getByRole("alert").waitFor();
+  await shot("ask-error");
+  const quote =
+    "Submit your expense report in the travel portal within 30 days of your trip. Attach an itemized receipt for each expense.";
+  await page.route(
+    "**/rag/query",
+    (route) =>
+      route.fulfill({
+        json: {
+          citations: [
+            {
+              chunk_id: "a",
+              filename: "Travel and expenses.pdf",
+              classification: "internal",
+            },
+          ],
+          passages: [{ chunk_id: "a", quote }],
+        },
+      }),
+    { times: 1 },
+  );
+  await page.getByText("Try again").click();
+  const citation = page.getByRole("button", { name: /Source 1/ });
+  await expect(citation).toBeVisible();
+  await shot("ask-answer");
+  await citation.click();
+  await expect(page.getByRole("dialog").locator("mark")).toHaveText(quote);
+  await shot("ask-source");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(citation).toBeFocused();
+  await page.route(
+    "**/rag/query",
+    (route) =>
+      route.fulfill({
+        json: {
+          citations: [],
+          passages: [],
+        },
+      }),
+    { times: 1 },
+  );
+  await box.fill("Can I get an extension?");
+  await box.press("Enter");
+  await page
+    .getByText("No information found in documents you can access")
+    .waitFor();
+  await expect(page.getByRole("article")).toHaveCount(2);
+  await shot("ask-no-results", true);
+  await page.getByLabel("Account menu").click();
+  await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL("/sign-in");
   expect(problems).toEqual([]);
 });

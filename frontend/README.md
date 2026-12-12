@@ -1,4 +1,4 @@
-# Folio · Phase 4
+# Folio
 
 Run from the repository root with the Python development environment active and Node.js 24 on PATH. Start the local API with the browser origin set for this PowerShell session. If the API is already running in Docker on port 8000, use the Docker instructions below instead.
 
@@ -12,6 +12,8 @@ uvicorn app.main:app --no-proxy-headers --no-access-log
 
 For a containerized API, set the same `PUBLIC_ORIGIN` in the terminal running Compose. Follow the repository's Docker startup steps including rebuilding the API from this checkout and applying migrations. Start Mailpit with `docker compose --profile mail up -d mailpit`.
 
+For uploads, run `python -m app.worker` from the repository root in another activated terminal. When using Compose, run the worker service from the same build as the API. They must share the upload directory.
+
 In another PowerShell terminal, start Vite.
 
 ```powershell
@@ -21,9 +23,11 @@ npm ci
 npm run dev
 ```
 
-Open [Sign in](http://127.0.0.1:5173/sign-in) or the development-only [design system](http://127.0.0.1:5173/design). Use the exact loopback address so the server origin check and secure cookies work. After login the workspace shows the current account and sign-out controls. No document pages are included.
+Open [Sign in](http://127.0.0.1:5173/sign-in) or the development-only [design system](http://127.0.0.1:5173/design). Use the exact loopback address so the server origin check and secure cookies work. After login, Ask opens at `/`. Enter sends a question and Shift+Enter inserts a line break. Open a numbered source to read its verified quote. Reloading or signing out clears the conversation. Each question runs a fresh search.
 
 Use the company slug from the invitation. Select **Use two-factor authentication** to verify a code, enroll an authenticator or use a recovery code. Login failures intentionally do not reveal which accounts require a second factor. The [development inbox](http://127.0.0.1:8025) receives invitation codes and password reset links. Opening a reset link removes its fragment immediately. Reopen the email link if you reload the page.
+
+Open [Documents](http://127.0.0.1:5173/documents) to search by document name or owner email. The API applies access rules before filtering, counting and paging. Owners and administrators can manage metadata and grants. A “Metadata only” label means the document is unavailable to that account in Ask. Uploads default to Confidential. Access confirmations show the effective change for active people, counting overlapping grants once.
 
 ## Verification
 
@@ -37,6 +41,6 @@ npx playwright install chromium --only-shell
 npm run e2e
 ```
 
-Playwright uses synthetic auth responses and checks every screenshot with axe in both themes at 1440 × 900 and 390 × 844. The PNGs go to the ignored `screenshots/` directory. Run the Python suite and Ruff from the repository root as described in AGENTS.md.
+Playwright starts Vite on port 5174 and an isolated FastAPI server and worker on port 8011 with temporary SQLite, in-memory Qdrant and FakeRedis. The Ask and Documents tests sign in as HR, employee and admin and exercise live grant revocation. Documents screenshots use the isolated API. The sign-in and Ask galleries use synthetic responses. Both galleries check accessibility with axe in both themes at 1440 × 900 and 390 × 844. The PNGs go to the ignored `screenshots/` directory. Run the Python suite and Ruff from the repository root as described in AGENTS.md.
 
-For a local production build preview, stop the Vite development server and run `npm run preview`. Both commands proxy auth requests to FastAPI at 127.0.0.1:8000 while serving the emailed GET /auth/password-reset page from the frontend. The production build omits /design. A separate static host must serve the SPA for browser routes, proxy the same API requests and send the security headers from vite.config.ts, including frame-ancestors in the HTTP response.
+For a local production build preview, stop the Vite development server and run `npm run preview`. Both commands proxy auth requests, `POST /rag/query`, `/documents/*` and `/admin/documents/*` to FastAPI at 127.0.0.1:8000. Serve the browser routes `GET /documents` and `GET /auth/password-reset` from the frontend. The production build omits /design. A separate static host must serve the SPA for browser routes, proxy the same API requests without buffering streamed progress and send the security headers from vite.config.ts, including frame-ancestors in the HTTP response.

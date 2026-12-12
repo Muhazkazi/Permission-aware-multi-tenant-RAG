@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.core.config import Settings, get_settings
+from app.schemas.rag import CitedPassage
 from app.schemas.retrieval import SearchHit
 
 REFUSAL = "The verified documents do not contain enough information to answer."
@@ -130,18 +131,20 @@ def get_provider() -> Provider:
 
 def grounded_answer(
     provider: Provider, question: str, hits: list[SearchHit]
-) -> tuple[str, list[SearchHit]]:
+) -> tuple[str, list[SearchHit], list[CitedPassage]]:
     if not hits:
-        return REFUSAL, []
+        return REFUSAL, [], []
     selected = provider.select(question, hits)
     verified = {(h.document_id, h.chunk_index): h for h in hits}
     lines = []
     cited = {}
+    passages = []
     for passage in selected.sources:
         hit = verified.get((passage.document_id, passage.chunk_index))
         quote = passage.quote.strip()
         if hit is None or not quote or quote not in hit.chunk_text:
-            return REFUSAL, []
+            return REFUSAL, [], []
         lines.append(f"{quote} [{hit.document_id}/{hit.chunk_index}]")
         cited[hit.chunk_id] = hit
-    return "\n".join(lines) or REFUSAL, list(cited.values())
+        passages.append(CitedPassage(chunk_id=hit.chunk_id, quote=quote))
+    return "\n".join(lines) or REFUSAL, list(cited.values()), passages

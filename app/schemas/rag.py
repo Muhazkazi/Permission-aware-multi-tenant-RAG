@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 
+from app.core.classification import Classification
 from app.schemas.retrieval import SearchRequest
 
 
@@ -10,13 +11,20 @@ class RagRequest(SearchRequest):
 class Citation(BaseModel):
     document_id: str
     filename: str
+    classification: Classification
     chunk_id: str
     chunk_index: int
     score: float
 
 
+class CitedPassage(BaseModel):
+    chunk_id: str
+    quote: str
+
+
 class RagResponse(BaseModel):
     answer: str
+    passages: list[CitedPassage]
     citations: list[Citation]
     model: str
     latency_ms: float

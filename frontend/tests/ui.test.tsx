@@ -4,6 +4,29 @@ import { MemoryRouter } from "react-router-dom";
 import { expect, test, vi } from "vitest";
 import { Badge, Field, Pagination, Table, Tabs, Toast } from "@/components/ui";
 import { Forgot, SignIn, SetPassword } from "@/auth";
+import { Answer } from "@/ask";
+
+test("Ask renders source names and verified passages as plain text", () => {
+  const quote = "<b>Untrusted</b> [another/0]";
+  const filename = "<em>Policy</em>.txt";
+  const { container } = render(
+    <Answer
+      passages={[
+        {
+          number: 1,
+          filename,
+          quote,
+          classification: "internal",
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByRole("button", { name: /Source 1/ })).toHaveTextContent(
+    filename,
+  );
+  expect(container.querySelector("mark")).toHaveTextContent(quote);
+  expect(container.querySelector("b, em")).toBeNull();
+});
 
 test("all three classifications have a label and icon", () => {
   render(

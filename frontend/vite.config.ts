@@ -4,7 +4,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-export default defineConfig(({ command, isPreview }) => {
+export default defineConfig(({ command, isPreview, mode }) => {
+  const api =
+    mode === "e2e" ? "http://127.0.0.1:8011" : "http://127.0.0.1:8000";
   const dev = command === "serve" && !isPreview;
   // Vite injects the refresh preamble and CSS in development only.
   const nonce = dev ? randomBytes(24).toString("base64") : undefined;
@@ -31,7 +33,11 @@ export default defineConfig(({ command, isPreview }) => {
       "X-Content-Type-Options": "nosniff",
     },
     // Leave the emailed reset page to the router. Preserve the browser Origin.
-    proxy: { "^/auth/(?!password-reset(?:$|[?]))": "http://127.0.0.1:8000" },
+    proxy: {
+      "^/auth/(?!password-reset(?:$|[?]))": api,
+      "^/rag/query$": api,
+      "^/(admin/)?documents/.+": api,
+    },
   };
   return {
     plugins: [

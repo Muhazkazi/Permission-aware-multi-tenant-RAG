@@ -3,7 +3,8 @@
 import asyncio
 from pathlib import PureWindowsPath
 from threading import BoundedSemaphore
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import unquote
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -81,12 +82,19 @@ async def upload_document(
     principal: Annotated[AuthenticatedPrincipal, Depends(get_current_tenant_principal)],
     session: Annotated[Session, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
-    x_filename: Annotated[str, Header(min_length=1, max_length=255)],
+    x_filename: Annotated[str, Header(min_length=1, max_length=3060)],
+    x_filename_encoding: Annotated[Literal["utf-8"] | None, Header()] = None,
     x_classification: Annotated[Classification, Header()] = Classification.CONFIDENTIAL,
 ) -> DocumentResponse:
+    if x_filename_encoding:
+        try:
+            x_filename = unquote(x_filename, errors="strict")
+        except UnicodeDecodeError:
+            raise HTTPException(422, "Invalid filename.") from None
     filename = PureWindowsPath(x_filename)
     if (
-        filename.name != x_filename
+        len(x_filename) > 255
+        or filename.name != x_filename
         or ":" in x_filename
         or not x_filename.isprintable()
         or x_filename != x_filename.strip()

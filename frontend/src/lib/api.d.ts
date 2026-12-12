@@ -223,7 +223,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Query */
+        /**
+         * Query
+         * @description Accept application/x-ndjson for progress after audited retrieval.
+         */
         post: operations["query_rag_query_post"];
         delete?: never;
         options?: never;
@@ -312,6 +315,60 @@ export interface paths {
         head?: never;
         /** Rename */
         patch: operations["rename_documents__document_id__patch"];
+        trace?: never;
+    };
+    "/documents/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Browse
+         * @description Keep search terms out of URLs and access logs.
+         */
+        post: operations["browse_documents_browse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recipients */
+        post: operations["recipients_documents__document_id__recipients_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Access Impact */
+        post: operations["access_impact_documents__document_id__impact_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/documents/{document_id}/status": {
@@ -591,6 +648,20 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** AccessImpact */
+        AccessImpact: {
+            /** Gained */
+            gained: number;
+            /** Lost */
+            lost: number;
+            /**
+             * Requirement
+             * @enum {string}
+             */
+            requirement: "confirm" | "reason" | "approval";
+            /** Version */
+            version: string;
+        };
         /** Account */
         Account: {
             /** Company Slug */
@@ -647,6 +718,39 @@ export interface components {
             /** Query Text */
             query_text: string | null;
         };
+        /** BrowseDocuments */
+        BrowseDocuments: {
+            /**
+             * Search
+             * @default
+             */
+            search: string;
+            classification?: components["schemas"]["Classification"] | null;
+            /** Status */
+            status?: ("queued" | "processing" | "ready" | "failed") | null;
+            /**
+             * Sort
+             * @default updated
+             * @enum {string}
+             */
+            sort: "name" | "classification" | "owner" | "status" | "updated";
+            /**
+             * Direction
+             * @default desc
+             * @enum {string}
+             */
+            direction: "asc" | "desc";
+            /**
+             * Limit
+             * @default 10
+             */
+            limit: number;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+        };
         /** ChangePassword */
         ChangePassword: {
             /**
@@ -675,12 +779,20 @@ export interface components {
             document_id: string;
             /** Filename */
             filename: string;
+            classification: components["schemas"]["Classification"];
             /** Chunk Id */
             chunk_id: string;
             /** Chunk Index */
             chunk_index: number;
             /** Score */
             score: number;
+        };
+        /** CitedPassage */
+        CitedPassage: {
+            /** Chunk Id */
+            chunk_id: string;
+            /** Quote */
+            quote: string;
         };
         /**
          * Classification
@@ -765,6 +877,17 @@ export interface components {
              */
             code: string;
         };
+        /** DocumentPage */
+        DocumentPage: {
+            /** Items */
+            items: components["schemas"]["DocumentRow"][];
+            /** Total */
+            total: number;
+            /** Can Upload */
+            can_upload: boolean;
+            /** Max Upload Bytes */
+            max_upload_bytes: number;
+        };
         /**
          * DocumentResponse
          * @description Safe document metadata exposed to an authorized tenant user.
@@ -789,6 +912,33 @@ export interface components {
              */
             updated_at: string;
         };
+        /** DocumentRow */
+        DocumentRow: {
+            /** Document Id */
+            document_id: string;
+            status: components["schemas"]["DocumentStatus"];
+            /** Name */
+            name: string;
+            /** Content Type */
+            content_type: string | null;
+            classification: components["schemas"]["Classification"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Owner */
+            owner: string;
+            /** Can Manage */
+            can_manage: boolean;
+            /** Can Read */
+            can_read: boolean;
+        };
         /**
          * DocumentStatus
          * @enum {string}
@@ -803,6 +953,10 @@ export interface components {
             user_ids: string[];
             /** Role Ids */
             role_ids: string[];
+            /** Users */
+            users: components["schemas"]["Recipient"][];
+            /** Roles */
+            roles: components["schemas"]["Recipient"][];
             /** Pending Approvals */
             pending_approvals: components["schemas"]["PendingApproval"][];
             /** Sync Pending */
@@ -874,6 +1028,27 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+            /** Can Approve */
+            can_approve: boolean;
+            /** Requester */
+            requester: string;
+            /** Label */
+            label: string;
+        };
+        /** ProposedChange */
+        ProposedChange: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "users" | "roles" | "classification" | "delete" | "approval";
+            /** Value */
+            value: string;
+            /**
+             * Revoke
+             * @default false
+             */
+            revoke: boolean;
         };
         /**
          * RagRequest
@@ -892,6 +1067,8 @@ export interface components {
         RagResponse: {
             /** Answer */
             answer: string;
+            /** Passages */
+            passages: components["schemas"]["CitedPassage"][];
             /** Citations */
             citations: components["schemas"]["Citation"][];
             /** Model */
@@ -902,6 +1079,26 @@ export interface components {
             retrieval_ms: number;
             /** Generation Ms */
             generation_ms: number;
+        };
+        /** Recipient */
+        Recipient: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** RecipientSearch */
+        RecipientSearch: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "users" | "roles";
+            /**
+             * Search
+             * @default
+             */
+            search: string;
         };
         /** RenameDocument */
         RenameDocument: {
@@ -1358,7 +1555,9 @@ export interface operations {
     query_rag_query_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                accept?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1426,6 +1625,7 @@ export interface operations {
             query?: never;
             header: {
                 "x-filename": string;
+                "x-filename-encoding"?: "utf-8" | null;
                 "x-classification"?: components["schemas"]["Classification"];
             };
             path?: never;
@@ -1557,7 +1757,9 @@ export interface operations {
     delete_document_documents__document_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Access-Version"?: string | null;
+            };
             path: {
                 document_id: string;
             };
@@ -1607,6 +1809,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    browse_documents_browse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowseDocuments"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recipients_documents__document_id__recipients_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecipientSearch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipient"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    access_impact_documents__document_id__impact_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposedChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessImpact"];
                 };
             };
             /** @description Validation Error */
@@ -1717,7 +2022,9 @@ export interface operations {
     grant_documents__document_id__grants__kind___recipient_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Access-Version"?: string | null;
+            };
             path: {
                 document_id: string;
                 kind: "users" | "roles";
@@ -1754,7 +2061,9 @@ export interface operations {
     revoke_documents__document_id__grants__kind___recipient_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Access-Version"?: string | null;
+            };
             path: {
                 document_id: string;
                 kind: "users" | "roles";
@@ -1787,7 +2096,9 @@ export interface operations {
     classify_documents__document_id__classification_patch: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Access-Version"?: string | null;
+            };
             path: {
                 document_id: string;
             };
@@ -1822,7 +2133,9 @@ export interface operations {
     approve_admin_documents__document_id__approvals__approval_id__approve_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Access-Version"?: string | null;
+            };
             path: {
                 document_id: string;
                 approval_id: string;

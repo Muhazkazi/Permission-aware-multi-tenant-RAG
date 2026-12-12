@@ -1,5 +1,6 @@
 import {
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -189,50 +190,92 @@ type Overlay = {
   title: string;
   trigger: ReactNode;
   children: ReactNode;
-  drawer?: boolean;
+  drawer?: "left" | "right";
   icon?: boolean;
 };
 export function Dialog({ title, trigger, children, drawer, icon }: Overlay) {
   const ref = useRef<HTMLDialogElement>(null);
-  const id = useId();
   return (
     <>
       <Button
         aria-label={icon ? title : undefined}
         variant={icon ? "ghost" : "outline"}
+        className="max-w-full"
         size={icon ? "icon" : "default"}
         onClick={() => ref.current?.showModal()}
       >
         {trigger}
       </Button>
-      <dialog
-        ref={ref}
-        aria-labelledby={id}
-        className={cn(
-          "bg-surface text-ink border p-6 shadow-float",
-          drawer
-            ? "h-dvh max-h-dvh w-80 ml-0"
-            : "w-[min(440px,calc(100%-32px))] m-auto rounded-card",
-        )}
-      >
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 id={id}>{title}</h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Close"
-            onClick={() => ref.current?.close()}
-          >
-            <X />
-          </Button>
-        </div>
+      <DialogPanel title={title} drawer={drawer} dialogRef={ref}>
         {children}
-      </dialog>
+      </DialogPanel>
     </>
   );
 }
-export function Drawer(props: Overlay) {
-  return <Dialog {...props} drawer />;
+
+export function DialogPanel({
+  title,
+  children,
+  drawer,
+  dialogRef,
+  onDismiss,
+  busy,
+}: Omit<Overlay, "trigger" | "icon"> & {
+  dialogRef?: React.RefObject<HTMLDialogElement | null>;
+  onDismiss?: () => void;
+  busy?: boolean;
+}) {
+  const own = useRef<HTMLDialogElement>(null);
+  const ref = dialogRef ?? own;
+  const id = useId();
+  useLayoutEffect(() => {
+    if (dialogRef) return;
+    const element = own.current!;
+    element.showModal();
+    return () => element.close();
+  }, [dialogRef]);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={
+        onDismiss
+          ? (event) => {
+              event.preventDefault();
+              if (!busy) onDismiss();
+            }
+          : undefined
+      }
+      aria-labelledby={id}
+      className={cn(
+        "bg-surface text-ink border p-6 shadow-float",
+        drawer === "right"
+          ? "h-dvh max-h-dvh w-full max-w-full sm:w-[448px] ml-auto mr-0"
+          : drawer
+            ? "h-dvh max-h-dvh w-80 ml-0"
+            : "w-[min(440px,calc(100%-32px))] m-auto rounded-card",
+      )}
+    >
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <h2 id={id}>{title}</h2>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Close"
+          disabled={busy}
+          onClick={onDismiss ?? (() => ref.current?.close())}
+        >
+          <X />
+        </Button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+export function Drawer({
+  side,
+  ...props
+}: Omit<Overlay, "drawer"> & { side?: "right" | "left" }) {
+  return <Dialog {...props} drawer={side ?? "left"} />;
 }
 export function Toast({
   children,

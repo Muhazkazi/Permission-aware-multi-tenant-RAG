@@ -1,5 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.classification import Classification
+
 
 class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -14,4 +16,5 @@ class SearchHit(BaseModel):
     score: float
     chunk_text: str
     document_name: str
+    classification: Classification = Field(exclude=True)
     content_type: str | None

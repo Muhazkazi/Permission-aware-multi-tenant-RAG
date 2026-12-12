@@ -132,6 +132,7 @@ def verify_hits(
                 chunk_text=chunk.chunk_text,
                 score=score,
                 document_name=doc.name,
+                classification=doc.classification,
                 content_type=doc.content_type,
             )
         )
