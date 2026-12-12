@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.core.classification import Classification
 from app.core.principal import AuthenticatedPrincipal
 from app.db.models import Document, DocumentPermission, DocumentUserPermission
+from app.db.models.document import DocumentStatus
+from app.services.auth_sessions import now
 
 
 class DocumentServiceError(RuntimeError):
@@ -26,12 +28,16 @@ def create_document_metadata(
     name: str,
     content_type: str | None,
     storage_key: str | None = None,
+    upload_id: str | None = None,
     classification: Classification = Classification.CONFIDENTIAL,
 ) -> Document:
     """Stage metadata in the caller's transaction and load database defaults."""
 
     _validate_principal_scope(principal)
     document = Document(
+        id=upload_id,
+        status=DocumentStatus.QUEUED if upload_id else DocumentStatus.READY,
+        work_at=now() if upload_id else None,
         tenant_id=principal.tenant_id,
         owner_user_id=principal.user.id,
         name=name,
@@ -61,6 +67,7 @@ def list_accessible_documents(
                 select(Document)
                 .where(
                     Document.tenant_id == principal.tenant_id,
+                    Document.status == DocumentStatus.READY,
                     _document_access_condition(principal),
                 )
                 .order_by(Document.created_at.desc(), Document.id.desc())
@@ -83,6 +90,7 @@ def get_accessible_document(
             select(Document).where(
                 Document.id == document_id,
                 Document.tenant_id == principal.tenant_id,
+                Document.status == DocumentStatus.READY,
                 _document_access_condition(principal),
             )
         )
@@ -92,6 +100,31 @@ def get_accessible_document(
     if document is None:
         raise DocumentNotFoundError("Document not found.")
     return document
+
+
+def list_document_metadata(
+    session: Session, principal: AuthenticatedPrincipal, limit: int, offset: int
+):
+    """Return tenant metadata with the ordinary read predicate for an admin."""
+    _validate_principal_scope(principal)
+    if "admin" not in principal.role_names:
+        raise DocumentServiceError("Insufficient access.")
+    return session.execute(
+        select(
+            Document,
+            and_(
+                Document.status == DocumentStatus.READY,
+                _document_access_condition(principal),
+            ),
+        )
+        .where(
+            Document.tenant_id == principal.tenant_id,
+            Document.status != DocumentStatus.DELETED,
+        )
+        .order_by(Document.created_at.desc(), Document.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
 
 
 def _document_access_condition(principal: AuthenticatedPrincipal):

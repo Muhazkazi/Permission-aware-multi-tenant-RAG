@@ -10,6 +10,7 @@ from app.core.classification import Classification
 from app.core.config import get_settings
 from app.core.principal import AuthenticatedPrincipal
 from app.db.models import Document, DocumentChunk
+from app.db.models.document import DocumentStatus
 from app.services.embeddings import Embeddings
 
 
@@ -82,6 +83,7 @@ class VectorStore:
                 "allowed_users",
                 "document_id",
                 "classification",
+                "status",
             ):
                 self.client.create_payload_index(
                     self.collection, key, m.PayloadSchemaType.KEYWORD, wait=True
@@ -109,6 +111,7 @@ class VectorStore:
                     vector=encoder.embed(c.chunk_text or ""),
                     payload={
                         **acl,
+                        "status": doc.status,
                         "tenant_id": doc.tenant_id,
                         "document_id": doc.id,
                         "chunk_id": c.id,
@@ -118,6 +121,15 @@ class VectorStore:
                 for c in chunks[start : start + 64]
             ]
             self.client.upsert(self.collection, points, wait=True)
+
+    def publish_document(self, doc: Document) -> None:
+        """Publish only after all batches succeeded. SQL must also commit ready."""
+        self.client.set_payload(
+            self.collection,
+            {"status": DocumentStatus.READY.value},
+            document_filter(doc.tenant_id, doc.id),
+            wait=True,
+        )
 
     def sync_document_acl(self, doc: Document) -> None:
         self.ensure_collection()
@@ -153,6 +165,8 @@ class VectorStore:
                 return documents
 
     def delete_document(self, tenant_id: str, document_id: str) -> None:
+        if not self.client.collection_exists(self.collection):
+            return
         self.client.delete(
             self.collection, document_filter(tenant_id, document_id), wait=True
         )
@@ -164,6 +178,12 @@ class VectorStore:
         query: list[float],
         limit: int,
     ):
+        documents = [
+            doc
+            for doc in documents
+            if doc.tenant_id == principal.tenant_id
+            and doc.status == DocumentStatus.READY
+        ]
         if not documents:
             return []
         self.ensure_collection()
@@ -203,9 +223,16 @@ class VectorStore:
                 key="document_id", match=m.MatchAny(any=[doc.id for doc in documents])
             ),
         ]
+        ready = equals("status", DocumentStatus.READY.value)
+        # Upgrade legacy points lacking a status only for SQL-ready documents.
+        # An explicitly non-ready point is never promoted by a read.
+        missing = m.IsEmptyCondition(is_empty=m.PayloadField(key="status"))
+        drift_filter = m.Filter(
+            should=[missing, m.Filter(must=[ready], must_not=[m.Filter(should=access)])]
+        )
         drift, _ = self.client.scroll(
             self.collection,
-            scroll_filter=m.Filter(must=candidates, must_not=[m.Filter(should=access)]),
+            scroll_filter=m.Filter(must=[*candidates, drift_filter]),
             limit=1,
             with_payload=False,
             with_vectors=False,
@@ -213,11 +240,14 @@ class VectorStore:
         if drift:
             for doc in documents:
                 selector = document_filter(tenant, doc.id)
-                selector.must_not = [m.Filter(should=access)]
+                selector.must.append(drift_filter)
                 self.client.set_payload(
-                    self.collection, acl_payload(doc), selector, wait=True
+                    self.collection,
+                    {**acl_payload(doc), "status": "ready"},
+                    selector,
+                    wait=True,
                 )
-        scope = m.Filter(must=candidates, should=access)
+        scope = m.Filter(must=[*candidates, ready], should=access)
         return self.client.query_points(
             self.collection,
             query=query,

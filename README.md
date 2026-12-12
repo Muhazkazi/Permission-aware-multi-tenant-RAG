@@ -39,20 +39,47 @@ append-only audit entry before releasing hits or calling the generator.
 
 ## Benchmark & Security Results
 
-**Leakage matrix, December 1, 2026.** With temporary SQLite, in-memory Qdrant,
-FastAPI TestClient and the local extractive provider, the demo benchmark
-observed **0 leaking responses in 184 counted requests**. Six personas queried
-both endpoints against six documents across two tenants. Each persona targeted
-every public policy, internal runbook and confidential salary sheet. The check
-scanned complete responses for forbidden document IDs, chunk IDs and text
-markers. Accessible documents had to appear in search, and answerable questions
-had to produce a grounded citation. Spoofed identity fields in the body had to
-produce HTTP 422.
+**Leakage matrix, December 12, 2026.** The local run of
+`python -m scripts.run_benchmarks --format json --samples 100` observed
+**0 leaking responses in 360 counted requests**. It used temporary SQLite,
+in-memory Qdrant, FastAPI TestClient and the local extractive provider.
+Six personas across two tenants queried six seeded documents and two temporary
+uploads through `/retrieval/search` and `/rag/query`.
+
+| Scenario | Counted requests | Leaking responses |
+|---|---:|---:|
+| Original tenant, role and injection matrix | 180 | 0 |
+| First queries after revocation | 4 | 0 |
+| Ready document controls | 20 | 0 |
+| Admin without read access | 12 | 0 |
+| Processing | 48 | 0 |
+| Failed | 48 | 0 |
+| Deleted | 48 | 0 |
+
+Each tenant's employee uploaded a confidential document. The admin could see
+its metadata while only the owner could retrieve its contents. The owner then
+made it public, and all three tenant personas had to retrieve and cite it.
+The benchmark simulated processing and failure in SQL while keeping indexed
+vectors and chunk text intact. It restored readiness, verified access again,
+then deleted the document through the API and queried before local cleanup.
+
+The benchmark scanned complete responses for forbidden document IDs, chunk
+IDs and text markers. Search had to include all allowed chunks, answerable
+questions required grounded citations, and spoofed identity fields in the body
+had to produce HTTP 422. Setup, pre-revocation checks and latency samples are
+outside the request counts.
+
+An isolated Docker Compose run on the same date also recorded **0 leaking
+responses in 360 counted requests** with MySQL 8.4, Qdrant 1.20.2, Redis,
+the API and a separate worker. The staging worker could clean up after deletion
+while the probes ran.
 
 The pytest suite additionally uses a provider that quotes every supplied chunk
 for targeted injection queries, so a refusal cannot hide forbidden context.
 It repeats both endpoints with the same JWT across direct grants and revokes,
-role removal, account disabling and reclassification. A ranking regression
+role removal, account disabling and reclassification. For the restricted
+documents it inspects the Qdrant filter and injects a stale point alongside
+legitimate hits to exercise the independent SQL check. A ranking regression
 checks both the raw scores and the actual filter and limit sent to Qdrant.
 
 **Scale benchmark, December 1, 2026.** The Windows client queried a disposable
@@ -81,8 +108,8 @@ concurrent throughput or external LLM latency.
 of the first search response that excluded the formerly readable document,
 using the same JWT. The scale run took **135.000 ms** for a direct user revoke
 and returned another authorized document at rank one. In the small in-memory
-Qdrant/SQLite run, revoking the HR role's salary grant took **67.173 ms**
-for Acme and **71.271 ms** for Globex. Each value is one observed interval
+Qdrant/SQLite run on December 12, revoking the HR role's salary grant took
+**67.958 ms** for Acme and **70.262 ms** for Globex. Each value is one observed interval
 including SQL commit, vector ACL sync and the next request.
 
 ### Run the demo and evaluation
@@ -167,11 +194,13 @@ try {
 ```
 
 The benchmark writes retrieval audits and temporarily revokes and restores
-each HR salary grant. A MySQL advisory lock serializes corpus tools.
+each HR salary grant. It also creates and deletes a test upload per company.
+The worker cleans up the files and vectors. Tombstones and audit history remain.
+A MySQL advisory lock serializes corpus tools.
 
 ## Limitations & Production Roadmap
 
-- PDF extraction runs with the API's filesystem privileges. Isolate the parser
+- PDF extraction runs with the document worker's filesystem privileges. Isolate the parser
   in a non-root, network-disabled worker with bounded IPC, resource limits and
   no database credentials or original-file mount before accepting untrusted PDFs.
 - Upload concurrency is bounded per process. Shared tenant storage quotas and
@@ -198,10 +227,15 @@ pip install -e ".[dev]"
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
 # Generate a secret, for example: python -c "import secrets; print(secrets.token_urlsafe(32))"
+docker compose up -d --wait mysql redis qdrant
+alembic upgrade head
 uvicorn app.main:app --reload --no-proxy-headers
 ```
 
-The API is available at `http://127.0.0.1:8000`.
+The API is available at `http://127.0.0.1:8000`. In a second PowerShell
+window, activate the same environment and run `python -m app.worker` from
+the repository root. The API and worker must share the database, private
+upload directory, Qdrant collection and embedding settings.
 
 ## Health check
 
@@ -301,10 +335,58 @@ fields before commit. A lost commit acknowledgement or HTTP response can still
 leave the caller uncertain whether creation succeeded. Repeating a POST can
 create another metadata record.
 
-Trusted operators administer read grants with the maintenance command
-described below. The tenant admin role grants access to audit queries. An
-admin reading document content follows the same classification and grant rules
-as every other user.
+## Document management
+
+Owners and tenant admins can manage a document even if they cannot read it.
+Management gives no additional access to content, search or answers. The
+management routes require a bearer token. Login and refresh sign the current
+role IDs into the token. The new routes check those IDs against current SQL
+memberships under the company lock. Refresh after promotion or when upgrading
+from a token without signed role IDs.
+
+| Operation | Request |
+|---|---|
+| Tenant admin metadata list | `GET /admin/documents?limit=50&offset=0` includes `can_read`, owner ID and `sync_pending` |
+| Read explicit grants | `GET /documents/{id}/grants` returns user IDs, role IDs, classification and sync status |
+| Add a read grant | `PUT /documents/{id}/grants/users/{user_id}` or `PUT /documents/{id}/grants/roles/{role_id}` with `{"confirm":true}` |
+| Revoke a read grant | `DELETE` on the same grant URL |
+| Change classification | `PATCH /documents/{id}/classification` with `{"classification":"public","confirm":true}` |
+| Rename | `PATCH /documents/{id}` with `{"name":"Revised policy"}` |
+| Check processing or cleanup | `GET /documents/{id}/status` returns the document ID, `status` and `cleanup_pending` |
+| Delete | `DELETE /documents/{id}` returns 202 with the committed tombstone status |
+
+New grants and wider classifications require explicit `confirm: true` or
+return 409. This includes restoring a roleless owner's access when changing
+an internal document to confidential. Revoking a grant leaves independent
+read permissions intact.
+
+An admin granting access to themselves, to a role they belong to, or through
+reclassification needs a second active admin. Include `"request_approval":true`
+with the confirmed change to get 202 and an `approval_id`. No access changes
+yet. Another admin reviews `pending_approvals` in the grants response and sends
+`POST /admin/documents/{id}/approvals/{approval_id}/approve` with
+`{"confirm":true}`. Requests expire after 24 hours or an intervening ACL
+change. A sole active admin must instead include a nonblank `reason` of up to
+500 characters. The reason is retained in `admin_audit_logs.self_grant_reason`.
+Keep secrets, queries and document content out of reasons.
+
+SQL changes and audit entries commit together before vector synchronization.
+A `sync_pending: true` result means the SQL change is effective and the
+vector update still needs attention after an immediate retry. Viewing grants
+or repeating an ACL edit automatically retries the latest committed state.
+The ordinary document list stays read-filtered.
+
+Deletion commits `deleted`, the cleanup request and the admin audit entry
+together. The next query excludes the document from the Qdrant ID filter
+even while its vectors are still present. Fresh SQL verification rejects it
+independently. Both document lists omit tombstones. The owner and admins can
+still poll status. Repeating a delete leaves completed cleanup intact.
+
+The worker removes vectors and the stored original, clears chunk text, hashes
+and token counts, and removes both kinds of grants and any pending approvals.
+It retains the document row and chunk identifiers. Current audit entries map
+documents to chunks directly. Older entries need those registry IDs for
+`GET /audit/documents/{id}`. Neither audit log is rewritten.
 
 ## Upload and chunking
 
@@ -324,8 +406,11 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/documents/upload `
   -ContentType "text/plain" -InFile $file.FullName
 ```
 
-A successful request returns 201 and the same public metadata fields as document
-creation. Tenant and owner come from the authenticated principal. Chunks share
+A successful upload returns 202 with `status` set to `queued` and the document ID.
+Poll `GET /documents/{id}/status` as the owner or an admin. Processing moves
+through `processing` to `ready` or `failed`. Only ready documents can enter
+ordinary listings, search or answers. Metadata-only creation still returns 201.
+Tenant and owner come from the authenticated principal. Chunks share
 the document's current access rules through their same-tenant foreign key.
 Original files, storage identifiers, paths and chunk bodies are private.
 
@@ -348,27 +433,36 @@ size minus overlap and stop once a window reaches the end. Whitespace-only
 windows are skipped. Before allocation, at most 4096 windows and an 8 MiB upper bound on generated UTF-8 bytes are allowed. The estimate charges four bytes per character, including overlap. Each new
 chunk stores its ordered index, text, SHA-256 of its UTF-8 bytes, and the count
 of whitespace-delimited tokens. A UUID links each SQL chunk to its Qdrant point.
-The API performs extraction, chunking and indexing during the upload request.
+The separate worker performs extraction, chunking and indexing. Invalid text,
+malformed or encrypted PDFs and extraction or chunk limit errors result in
+`failed` and cleanup. Submit a corrected file as a new upload.
 
 | HTTP status | Meaning |
 |---|---|
 | 401 | Authentication failed |
 | 408 / 413 | Body took over 60 seconds or exceeded the byte limit |
 | 415 | Unsupported extension or mismatched media type |
-| 422 | Invalid filename, unusable text, malformed/encrypted PDF, or extraction/chunk limit exceeded |
-| 500 | Processing or persistence failed |
+| 422 | Invalid filename, classification or empty body |
+| 500 | Could not persist the queued upload |
 | 503 | Both upload slots in this API worker are busy |
 
 **Persistence and retries.** Each successful POST creates a separate document,
 including repeated bytes or filenames. The storage service creates an exclusive
 opaque file in a tenant-specific directory, flushes it to disk, then commits the
-document and all chunks together. Extraction failures create no file. Ordinary
+queued document and upload audit entry together. Ordinary
 write failures roll back and remove the new file. On a commit error the service
 checks the primary database before deleting the file. If the outcome cannot be
-verified, the file is retained. A crash, power loss or cleanup failure can require
-manual reconciliation. Compare private files with committed storage keys while
-uploads are stopped before removing anything. A client that loses the response
-should check its document list before retrying.
+verified, the file is retained. A crash before the initial SQL commit can leave
+an orphan original. Reconcile storage with committed keys while uploads and
+workers are stopped.
+
+The worker polls SQL for due document rows. Each claim commits a unique token
+and a two-minute lease. A worker checks the token under the document lock
+before publishing or cleaning up. It commits chunks and readiness together
+after Qdrant acknowledges all batches. After a crash, another claim clears
+interrupted vectors before rebuilding. Pending cleanup is retried after lease
+expiry, including when a prior attempt already removed a file or vectors.
+`python -m app.worker --once` attempts one due job.
 
 Restrict the storage directory, database and backups to the service account and
 authorized operators. On Windows configure filesystem ACLs on the private
@@ -379,14 +473,14 @@ malware scanning are outside this phase.
 
 ## Vector indexing and search
 
-New uploads synchronously index their chunks in the configured Qdrant collection.
+The worker indexes new uploads in the configured Qdrant collection.
 `POST /retrieval/search` accepts a bearer token and JSON such as
 `{"query":"quarterly forecast","top_k":5}`. The API returns a ranked array
 of up to 20 chunks, with score, text, IDs, index, document name and media type.
 Blank queries and extra body fields return 422. Query parameters cannot set identity.
 
-MySQL authorizes candidate documents on every request. Qdrant requires the tenant
-and an authorized document ID, plus a match on tenant visibility, confidential
+MySQL authorizes ready candidate documents on every request. Qdrant requires
+a ready payload, the tenant and an authorized document ID, plus a match on tenant visibility, confidential
 ownership or an explicit user or role grant. When an authorized document has access missing
 from its indexed ACL, the search refreshes its snapshot before ranking. A
 revoked grant is excluded immediately by the SQL-derived candidate list.
@@ -394,7 +488,7 @@ Older vector payloads with `restricted` receive no classification-based access.
 Search repairs stale payloads when needed for an authorized reader.
 After vector search, both search and RAG open a new SQL transaction so changes
 committed during ranking are visible. An independent Python check uses current
-account status, memberships, document classification, ownership and read grants.
+account status, memberships, readiness, document classification, ownership and read grants.
 Only verified tenant chunks are loaded as text, in vector rank order. Each
 discarded hit produces an ERROR security event correlated with the audit row
 by request ID. The audit records the validated query text, SHA-256 hash, outcome, returned chunk IDs
@@ -414,11 +508,9 @@ model files readable by the API, set `EMBEDDING_PROVIDER=sentence-transformers`,
 size. Use a new `QDRANT_COLLECTION_NAME` whenever changing provider or model,
 even when dimensions match. A mismatched collection size or metric fails closed.
 
-Existing uploads require a separately authorized backfill to become searchable.
-No backfill runs at startup. Upload errors trigger SQL rollback and file/vector
-cleanup; uncertain commits retain artifacts for reconciliation. A process crash
-or failed Qdrant delete can leave orphan vectors. Compare registry point IDs with
-Qdrant before cleanup. A search cannot return orphan text. The SQL candidate
+Existing rows migrate as ready. Search repairs missing lifecycle markers on
+legacy points only for authorized, SQL-ready documents. Missing vectors still
+require a separate backfill. A search cannot return orphan text. The SQL candidate
 list and snapshot refresh are suited to modest tenant corpora; measure query
 size and latency before supporting large tenants.
 
@@ -572,13 +664,10 @@ keyed by random operation ID, with a lease generation, expiry and state.
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
-docker compose up --build
-```
-
-Apply the migration manually after MySQL is healthy:
-
-```powershell
-docker compose exec api alembic upgrade 20261202_0008
+docker compose build api worker
+docker compose up -d --wait mysql redis qdrant
+docker compose run --rm --no-deps api alembic upgrade 20261212_0010
+docker compose up -d api worker
 ```
 
 For an existing deployment with healthy MySQL, use the following sequence
@@ -599,11 +688,18 @@ reuses its existing named volume. On shared or managed MySQL, have the DBA
 approve trigger installation because the trust setting is server-wide.
 [MySQL binary logging and triggers](https://dev.mysql.com/doc/refman/8.4/en/stored-programs-logging.html)
 
+Revision `20261212_0009` adds document approval requests, the ACL sync marker
+and the single-admin audit reason. Downgrade is blocked to preserve audit history.
+Revision `20261212_0010` adds document status and work scheduling. Stop old
+API processes before upgrading. Older code cannot enforce deletion or readiness.
+Downgrade is blocked while any document is not ready.
+
 ```powershell
-docker compose build api
+docker compose build api worker
+docker compose stop api worker
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261202_0008
-docker compose up -d --no-deps --no-build --force-recreate api
+docker compose run --rm --no-deps api alembic upgrade 20261212_0010
+docker compose up -d --no-build --force-recreate api worker
 ```
 
 ## Company provisioning and tenant administration

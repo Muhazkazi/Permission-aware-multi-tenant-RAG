@@ -31,7 +31,13 @@ def upload(client, level, content):
     headers = {"Content-Type": "text/plain", "X-Filename": "notes.txt"}
     if level is not None:
         headers["X-Classification"] = level
-    return client.post("/documents/upload", headers=headers, content=content.encode())
+    response = client.post(
+        "/documents/upload", headers=headers, content=content.encode()
+    )
+    if response.status_code == 202:
+        assert response.json()["status"] == "queued"
+        assert client.run_worker()
+    return response
 
 
 def search(client, query):
@@ -68,7 +74,7 @@ def test_classification_matrix(
     documents = {}
     for level in Classification:
         response = upload(client, level, f"The {level} code is marker-{level}.")
-        assert response.status_code == 201, response.text
+        assert response.status_code == 202, response.text
         assert response.json()["classification"] == level
         documents[level] = response.json()["document_id"]
 
@@ -203,7 +209,7 @@ def test_classification_inputs_and_database_constraint(authorized, sessions):
     resp = authorized.post("/documents", json={"name": "Private"})
     assert resp.status_code == 201 and resp.json()["classification"] == "confidential"
     resp = upload(authorized, None, "Private text.")
-    assert resp.status_code == 201 and resp.json()["classification"] == "confidential"
+    assert resp.status_code == 202 and resp.json()["classification"] == "confidential"
     for invalid in ("restricted", "PUBLIC", ""):
         assert (
             authorized.post(

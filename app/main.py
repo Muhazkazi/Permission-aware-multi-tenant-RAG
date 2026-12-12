@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes.audit import router as audit_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.browser_sessions import router as sessions_router
+from app.api.routes.document_management import router as document_management_router
 from app.api.routes.documents import router as documents_router
 from app.api.routes.management import invites
 from app.api.routes.management import router as management_router
@@ -27,6 +28,7 @@ app.include_router(rag_router)
 app.include_router(retrieval_router)
 app.include_router(upload_router)
 app.include_router(documents_router)
+app.include_router(document_management_router)
 app.include_router(management_router)
 app.include_router(invites)
 

@@ -5,7 +5,48 @@ import re
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
+from hashlib import sha256
 from pathlib import Path
+
+
+@contextmanager
+def _original(root: Path, tenant_id: str, key: str):
+    namespace = sha256(tenant_id.encode()).hexdigest()
+    parent, _, leaf = key.partition("/")
+    if (
+        not tenant_id.strip()
+        or parent != namespace
+        or not re.fullmatch("[0-9a-f]{32}", leaf)
+    ):
+        raise ValueError("Invalid tenant file key.")
+    with tenant_directory(root, namespace) as directory:
+        yield (root / key if directory is None else leaf), directory
+
+
+def read_original(root: Path, tenant_id: str, key: str, maximum: int) -> bytes:
+    with _original(root, tenant_id, key) as (filename, directory):
+        info = os.stat(filename, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or (
+            os.name == "nt"
+            and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            raise ValueError("Unsafe original.")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(filename, flags, dir_fd=directory), "rb") as stream:
+            data = stream.read(maximum + 1)
+            if len(data) > maximum:
+                raise ValueError("Oversized original.")
+            return data
+
+
+def remove_original(root: Path, tenant_id: str, key: str) -> None:
+    if key.startswith("pending/"):  # Metadata-only documents have no original.
+        return
+    with _original(root, tenant_id, key) as (filename, directory):
+        try:
+            os.unlink(filename, dir_fd=directory)
+        except FileNotFoundError:
+            pass  # Safe after a lost cleanup commit acknowledgement.
 
 
 @contextmanager

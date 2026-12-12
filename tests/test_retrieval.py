@@ -37,7 +37,9 @@ def upload(client, text="shared search phrase"):
         content=text.encode(),
         headers={"Content-Type": "text/plain", "X-Filename": "notes.txt"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 202
+    assert response.json()["status"] == "queued"
+    assert client.run_worker()
     return response.json()["document_id"]
 
 
@@ -241,9 +243,10 @@ def test_partial_index_failure_rolls_back_all_stores(
         content=b"partial index",
         headers={"X-Filename": "x.txt", "Content-Type": "text/plain"},
     )
-    assert response.status_code == 500
+    assert response.status_code == 202
+    assert authorized.run_worker()
     with sessions() as session:
-        assert session.scalar(select(Document.id)) is None
+        assert session.scalars(select(Document.status)).one() == "failed"
         assert session.scalar(select(DocumentChunk.id)) is None
     assert not any(p.is_file() for p in tmp_path.rglob("*"))
     assert vector_store.client.count(vector_store.collection).count == 0

@@ -16,13 +16,14 @@ from app.db.models import (
     User,
     UserRole,
 )
+from app.db.models.document import DocumentStatus
 from app.schemas.retrieval import SearchHit
 
 
 def _can_read(
     doc: Document, tenant_id: str, user_id: str, active: bool, role_ids: set[str]
 ) -> bool:
-    if not active or doc.tenant_id != tenant_id:
+    if not active or doc.tenant_id != tenant_id or doc.status != DocumentStatus.READY:
         return False
     if doc.classification == Classification.PUBLIC:
         return True

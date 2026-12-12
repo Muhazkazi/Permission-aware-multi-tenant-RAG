@@ -18,6 +18,30 @@ import app.db.models  # noqa: F401
 from app.db.base import Base
 
 
+def test_document_lifecycle_migration_preserves_existing_rows():
+    revisions = ScriptDirectory.from_config(Config("alembic.ini"))
+    revision = revisions.get_revision("20261212_0010")
+    assert revision.down_revision == "20261212_0009"
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE documents (id INTEGER PRIMARY KEY)")
+        connection.exec_driver_sql("INSERT INTO documents (id) VALUES (1)")
+        with Operations.context(MigrationContext.configure(connection)):
+            revision.module.upgrade()
+        assert connection.exec_driver_sql(
+            "SELECT id, status, work_at, work_token FROM documents"
+        ).one() == (1, "ready", None, None)
+        for invalid in (None, "unknown"):
+            with pytest.raises(IntegrityError):
+                connection.exec_driver_sql(
+                    "UPDATE documents SET status = ?", (invalid,)
+                )
+        connection.exec_driver_sql("UPDATE documents SET status = 'deleted'")
+        with Operations.context(MigrationContext.configure(connection)):
+            with pytest.raises(RuntimeError, match="non-ready"):
+                revision.module.downgrade()
+
+
 def test_classification_migration_protects_existing_documents():
     revisions = ScriptDirectory.from_config(Config("alembic.ini"))
     revision = revisions.get_revision("20261130_0004")
@@ -70,6 +94,7 @@ def test_all_application_models_are_registered_with_metadata() -> None:
         "login_sessions",
         "refresh_credentials",
         "invitations",
+        "document_approvals",
         "document_chunks",
         "document_permissions",
         "document_user_permissions",

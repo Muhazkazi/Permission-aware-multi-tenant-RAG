@@ -53,10 +53,16 @@ class Management:
     tenant: Tenant
     actor: str
 
-    def record(self, action: str, target: str) -> None:
+    def record(
+        self, action: str, target: str, *, self_grant_reason: str | None = None
+    ) -> None:
         self.db.add(
             AdminAuditLog(
-                tenant_id=self.tenant.id, actor=self.actor, action=action, target=target
+                tenant_id=self.tenant.id,
+                actor=self.actor,
+                action=action,
+                target=target,
+                self_grant_reason=self_grant_reason,
             )
         )
 

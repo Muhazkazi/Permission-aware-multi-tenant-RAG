@@ -19,12 +19,13 @@ The demo admin's access to the salary sheet comes from ownership.
 | Path | Decision and data flow |
 |---|---|
 | Client → FastAPI | At login, company slug and email identify the account whose Argon2 hash is checked. For protected requests, the server verifies the JWT signature and required claims, then resolves the active user, tenant and current roles from MySQL. API dependencies enforce authorization regardless of client controls. |
-| Upload → private storage | The API bounds the request, validates TXT/PDF input, extracts text and chunks it synchronously. It creates an exclusive file under an opaque tenant-scoped key, stages SQL metadata and text, indexes vectors, then commits. On an uncertain commit it checks the primary before removing files or points. The PDF subprocess shares the API's OS privileges. |
-| SQL → vector search | MySQL determines the principal's document allowlist. Inside Qdrant, tenant and document ID are mandatory filters, alongside classification, owner or grant visibility. Filtering before ranking preserves an authorized result even when higher-scoring documents are forbidden. Qdrant stores vectors and ACL snapshots. Trusted operator commands lock a document, commit ACL changes in SQL, then sync its points. Repeating the operation repairs a failed sync. |
-| Ranked points → SQL | Both search and RAG start a fresh SQL transaction after ranking. An independent Python predicate checks current account status, memberships, classification, ownership and grants. The service hydrates text only for verified chunks, drops unrecognized or forbidden points, and emits a structured alert with identifiers and reason. |
+| Upload → private storage | The API bounds the request, validates the filename and media type, writes a private tenant-scoped original and commits queued metadata. The worker claims a lease, extracts and chunks text, indexes vectors and commits chunks and readiness together. The PDF subprocess shares the worker's OS privileges. |
+| SQL → vector search | MySQL determines the principal's allowlist of ready documents. Qdrant filters on tenant, allowed document IDs, ready status and classification, owner or grant visibility before ranking. ACL writers lock the document, commit SQL changes, then sync the vector snapshot. |
+| Ranked points → SQL | Both search and RAG start a fresh SQL transaction after ranking. An independent Python predicate checks current account status, memberships, readiness, classification, ownership and grants. The service hydrates text only for verified chunks, drops unrecognized or forbidden points, and emits a structured alert with identifiers and reason. |
+| Delete → cleanup | The owner or an admin commits a tombstone, invalidates any ingestion claim and schedules cleanup in one transaction. The worker removes vectors, the original, chunk contents, grants and approvals. Retained chunk IDs link older audit rows to the tombstone. |
 | Verified context → model/client | The API must commit the retrieval audit before returning hits or calling the generator. Verification or audit failure returns 503. Local generation selects passages. The optional OpenAI-compatible provider receives the question and verified context. The API checks citation IDs and exact quotes before returning an answer. External egress is currently configured per deployment. |
 
-The API, database operators, private storage and vector service are inside the
+The API, document worker, database operators, private storage and vector service are inside the
 trusted deployment boundary. Direct access to a volume or database bypasses
 the HTTP policy. Any external model provider is a separate recipient of
 tenant data. The browser is an untrusted client.
@@ -44,7 +45,7 @@ tenant data. The browser is an untrusted client.
 
 The fast CI job runs Ruff, the adversarial tests and the complete pytest suite.
 A second job migrates an empty MySQL service to head, runs `alembic check`,
-starts Uvicorn and seeds the dedicated `rag_demo` database and
+starts Uvicorn and the document worker and seeds the dedicated `rag_demo` database and
 `rag_demo_chunks` collection. The leakage benchmark exercises the real API
 and Qdrant server, checking both endpoints for forbidden identifiers and text,
 positive controls and revocation with the same token. It exits unsuccessfully
@@ -57,7 +58,7 @@ per-run credentials.
 |---|---|
 | 1 · Companies, users and roles (implemented) | Operators provision companies and bootstrap the first admin through the CLI. Tenant admins manage users and roles. Writers lock the company and recheck caller authority before counting active admins. The invitation secret authorizes acceptance before the recipient has a login. A suspended company fails authentication and the second retrieval check. Assigned or granted roles cannot be deleted. |
 | 2 · Authentication (implemented) | Login resolves a company slug and email. MySQL binds each JWT to a revocable session family. Rotating refresh cookies require a CSRF header. Redis enforces shared expiring quotas. Account recovery uses emailed capabilities, and a company may require TOTP for admins. |
-| 3 · Document management | Separate management authority from content access. Guard admin self-grants and widening changes. Add processing states, queued indexing, soft deletion and retryable cleanup. Legacy audit entries resolve chunk IDs through the registry, so preserve their document association before deleting registry rows. |
+| 3 · Document management (implemented) | Owners and admins can manage documents independently of read access. Self-grants require a second admin or an audited sole-admin reason. Widening requires confirmation. The document row stores the processing state, work deadline and claim token. |
 | 4–7 · Browser product and sample-data pilot | Build the same-origin frontend, user and admin pages, feedback and gated demo. Keep answers and conversations in memory. Clear client caches on identity changes. Server-side policy determines which actions succeed. The existing opt-in demo runner prints passwords and bearer tokens to the operator's terminal, where captured output could expose them. CI omits credential display. Review that workflow before enabling a hosted demo. |
 | 8–9 · Retrieval and file processing | Evaluate semantic search, hybrid retrieval and safe reindexing while preserving both ACL checks. Add tenant-specific external-AI consent, an isolated parser, scanning and durable quotas. Today upload admission is per process. |
 | 10–11 · Deployment and operations | Separate migration and runtime DB identities, isolate networks, configure HTTPS, rotate secrets, encrypt backups and test restores. Add monitoring and load testing. A schema owner can truncate audit tables or remove triggers, so production runtime privileges on audit tables should be limited to SELECT and INSERT. |

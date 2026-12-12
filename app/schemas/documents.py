@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.classification import Classification
 from app.db.models import Document
+from app.db.models.document import DocumentStatus
 
 
 class CreateDocumentRequest(BaseModel):
@@ -22,6 +23,7 @@ class DocumentResponse(BaseModel):
     """Safe document metadata exposed to an authorized tenant user."""
 
     document_id: str
+    status: DocumentStatus
     name: str
     content_type: str | None
     classification: Classification
@@ -34,6 +36,7 @@ class DocumentResponse(BaseModel):
     def from_document(cls, document: Document) -> "DocumentResponse":
         return cls(
             document_id=document.id,
+            status=document.status,
             name=document.name,
             content_type=document.content_type,
             classification=document.classification,

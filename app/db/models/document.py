@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -15,6 +17,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.dialects.mysql import VARCHAR
@@ -30,11 +33,24 @@ if TYPE_CHECKING:
     from app.db.models.user import User
 
 
+class DocumentStatus(StrEnum):
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    READY = "ready"
+    FAILED = "failed"
+    DELETED = "deleted"
+
+
 class Document(Base):
     """Tenant-owned document metadata without document text or embeddings."""
 
     __tablename__ = "documents"
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued','processing','ready','failed','deleted')",
+            name="ck_documents_status",
+        ),
+        Index("ix_documents_work_at", "work_at", "id"),
         CheckConstraint(
             "classification IN ('public', 'internal', 'confidential')",
             name="ck_documents_classification",
@@ -60,6 +76,11 @@ class Document(Base):
     )
     owner_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), server_default="ready")
+    # A non-null due time is durable work. A claim moves it to lease expiry.
+    work_at: Mapped[datetime | None] = mapped_column(DateTime())
+    work_token: Mapped[str | None] = mapped_column(String(36))
+    acl_sync_pending: Mapped[bool] = mapped_column(Boolean(), server_default=false())
     classification: Mapped[str] = mapped_column(
         String(16).with_variant(
             VARCHAR(16, charset="utf8mb4", collation="utf8mb4_0900_bin"), "mysql"

@@ -1,12 +1,12 @@
 services:
   api:
-    build:
+    build: &app-build
       context: .
       args:
         EMBEDDING_EXTRAS: ${EMBEDDING_EXTRAS:-}
     ports:
       - "${API_HOST_BIND:-0.0.0.0}:${API_HOST_PORT:-8000}:8000"
-    environment:
+    environment: &app-environment
       APP_ENV: ${APP_ENV:-development}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:8000}
       TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}
@@ -39,6 +39,19 @@ services:
         condition: service_healthy
       mysql:
         condition: service_healthy
+
+  worker:
+    build: *app-build
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment: *app-environment
+    volumes:
+      - document_uploads:/var/lib/rag/uploads
+    depends_on:
+      mysql:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
 
   redis:
     image: redis:7-alpine

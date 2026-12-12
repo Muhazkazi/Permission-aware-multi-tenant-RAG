@@ -18,6 +18,7 @@ from app.db.models import Tenant, User
 from app.db.session import create_session_factory, get_db_session
 from app.main import app
 from app.services import auth_limits
+from app.services.document_jobs import run_once
 from app.services.embeddings import get_embeddings, local_embeddings
 from app.services.vector_store import VectorStore, get_vector_store
 
@@ -75,6 +76,10 @@ def client(sessions, monkeypatch, vector_store) -> Iterator[TestClient]:
     get_settings.cache_clear()
     try:
         with TestClient(app) as http_client:
+            # Advance only on demand, after the request and its SQL session end.
+            http_client.run_worker = lambda: run_once(
+                sessions, get_settings(), vector_store, local_embeddings(32)
+            )
             yield http_client
     finally:
         get_settings.cache_clear()

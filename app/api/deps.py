@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.principal import AuthenticatedPrincipal
 from app.core.tokens import (
+    AccessTokenClaims,
     TokenConfigurationError,
     TokenValidationError,
     verify_access_token,
@@ -29,19 +30,28 @@ def _unauthenticated() -> HTTPException:
     )
 
 
+def get_verified_claims(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> AccessTokenClaims:
+    """Verify the bearer token. SQL validation must follow before authorization."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise _unauthenticated()
+    try:
+        return verify_access_token(credentials.credentials)
+    except (TokenConfigurationError, TokenValidationError):
+        raise _unauthenticated() from None
+
+
 def get_current_principal(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     session: Annotated[Session, Depends(get_db_session)],
 ) -> AuthenticatedPrincipal:
     """Return the principal derived from a verified token and database state."""
 
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise _unauthenticated()
-
     try:
-        claims = verify_access_token(credentials.credentials)
+        claims = get_verified_claims(credentials)
         return resolve_authenticated_principal(session, claims)
-    except (TokenConfigurationError, TokenValidationError, PrincipalResolutionError):
+    except PrincipalResolutionError:
         raise _unauthenticated() from None
 
 

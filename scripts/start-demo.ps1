@@ -77,7 +77,7 @@ try {
         $api.ports[0].published -ne '8000') {
         throw 'The managed demo configuration does not match the isolated staging target.'
     }
-    $mounts = @{mysql='mysql_data'; qdrant='qdrant_data'; api='document_uploads'}
+    $mounts = @{mysql='mysql_data'; qdrant='qdrant_data'; api='document_uploads'; worker='document_uploads'}
     foreach ($service in $mounts.Keys) {
         $volume = $mounts[$service]
         $mount = @($config.services.$service.volumes)
@@ -115,7 +115,7 @@ try {
         }
     }
 
-    Invoke-Demo build api
+    Invoke-Demo build api worker
     Invoke-Demo up -d --wait --wait-timeout 180 mysql qdrant redis
     # The official image initializes rag_demo and its user on first boot.
     # Also handle an existing demo instance missing only the database.
@@ -127,7 +127,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not release port 8000.' }
         $pausedId = $other
     }
-    Invoke-Demo up -d --no-deps api
+    Invoke-Demo up -d --no-deps api worker
     $ready = $false
     for ($i = 0; $i -lt 45; $i++) {
         if (Test-Api) { $ready = $true; break }

@@ -19,10 +19,7 @@ from app.core.principal import AuthenticatedPrincipal
 from app.core.upload_events import correlation_id, upload_event
 from app.db.session import get_db_session
 from app.schemas.documents import DocumentResponse
-from app.services.embeddings import Embeddings, get_embeddings
-from app.services.extraction import InvalidDocument
-from app.services.upload import process_upload
-from app.services.vector_store import VectorStore, get_vector_store
+from app.services.upload import queue_upload
 
 
 class UploadRoute(APIRoute):
@@ -68,7 +65,7 @@ _slots = BoundedSemaphore(2)
 @router.post(
     "/upload",
     response_model=DocumentResponse,
-    status_code=201,
+    status_code=202,
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -84,8 +81,6 @@ async def upload_document(
     principal: Annotated[AuthenticatedPrincipal, Depends(get_current_tenant_principal)],
     session: Annotated[Session, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
-    store: Annotated[VectorStore, Depends(get_vector_store)],
-    encoder: Annotated[Embeddings, Depends(get_embeddings)],
     x_filename: Annotated[str, Header(min_length=1, max_length=255)],
     x_classification: Annotated[Classification, Header()] = Classification.CONFIDENTIAL,
 ) -> DocumentResponse:
@@ -115,23 +110,19 @@ async def upload_document(
                     data.extend(part)
         except TimeoutError:
             raise HTTPException(408, "Upload timed out.") from None
+        if not data:
+            raise HTTPException(422, "Empty file.")
         try:
             return await run_in_threadpool(
-                process_upload,
+                queue_upload,
                 session,
                 principal,
                 settings,
                 x_filename,
                 media,
                 bytes(data),
-                store,
-                encoder,
                 x_classification,
             )
-        except InvalidDocument:
-            raise HTTPException(
-                422, "File cannot be processed as meaningful text."
-            ) from None
         except Exception:
             raise HTTPException(500, "Could not store the document.") from None
     finally:

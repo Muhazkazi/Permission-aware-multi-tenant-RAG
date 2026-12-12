@@ -30,6 +30,7 @@ class AccessTokenClaims:
     session_id: str
     issued_at: datetime
     expires_at: datetime
+    role_ids: frozenset[str] = frozenset()
 
 
 def create_access_token(
@@ -37,6 +38,7 @@ def create_access_token(
     user_id: str,
     tenant_id: str,
     session_id: str,
+    role_ids: tuple[str, ...] = (),
     settings: Settings | None = None,
     now: datetime | None = None,
 ) -> str:
@@ -56,6 +58,7 @@ def create_access_token(
         "sub": user_id,
         "sid": session_id,
         "tenant_id": tenant_id,
+        "role_ids": list(role_ids),
         "iat": issued_at,
         "exp": expires_at,
         "jti": str(uuid4()),
@@ -89,6 +92,11 @@ def verify_access_token(
     ):
         raise TokenValidationError("Invalid access token.")
 
+    role_ids = claims.get("role_ids", [])
+    if not isinstance(role_ids, list) or not all(
+        isinstance(rid, str) and rid for rid in role_ids
+    ):
+        raise TokenValidationError("Invalid access token.")
     issued_at = _timestamp_to_datetime(claims["iat"])
     expires_at = _timestamp_to_datetime(claims["exp"])
     return AccessTokenClaims(
@@ -98,6 +106,7 @@ def verify_access_token(
         session_id=claims["sid"],
         issued_at=issued_at,
         expires_at=expires_at,
+        role_ids=frozenset(role_ids),
     )
 
 

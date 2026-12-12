@@ -264,6 +264,7 @@ def test_document_routes_return_safe_metadata_and_validate_input(
     assert invalid_response.status_code == 422
     assert create_response.status_code == 201
     assert set(create_response.json()) == {
+        "status",
         "document_id",
         "name",
         "content_type",

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.tokens import create_access_token
-from app.db.models import LoginSession, RefreshCredential, Tenant
+from app.db.models import LoginSession, RefreshCredential, Tenant, UserRole
 from app.schemas.auth import TokenResponse
 from app.services import auth_service
 from app.services.auth_limits import account_limit
@@ -61,9 +61,17 @@ def session_response(db, response, family, csrf):
             path="/",
             max_age=remaining,
         )
+    memberships = db.scalars(
+        select(UserRole.role_id).where(
+            UserRole.tenant_id == family.tenant_id, UserRole.user_id == family.user_id
+        )
+    )
     return TokenResponse(
         access_token=create_access_token(
-            user_id=family.user_id, tenant_id=family.tenant_id, session_id=family.id
+            user_id=family.user_id,
+            tenant_id=family.tenant_id,
+            session_id=family.id,
+            role_ids=tuple(memberships),
         ),
         expires_in=get_settings().jwt_access_token_expire_minutes * 60,
     )

@@ -3,6 +3,7 @@
 import argparse
 import hmac
 import json
+import time
 from dataclasses import dataclass, field
 from uuid import NAMESPACE_URL, uuid5
 
@@ -14,6 +15,7 @@ from app.core.passwords import hash_password
 from app.db.models import Document, Role, Tenant, User, UserRole
 from app.services.chunking import chunk_text
 from app.services.document_acl import change_classification, change_read_grant
+from app.services.document_jobs import run_once
 from scripts.demo_runtime import Runtime, runtime
 
 COMPANIES = {"acme": "Acme Corp", "globex": "Globex Inc"}
@@ -205,6 +207,24 @@ def prepare(rt: Runtime, *, seed: bool) -> Corpus:
                 )
                 response.raise_for_status()
                 doc_id = response.json()["document_id"]
+            if seed and doc_id is not None:
+                # In-process demos own a private queue. Staging has a separate
+                # worker and shared storage, so only wait for its committed state.
+                deadline = time.monotonic() + 60
+                while True:
+                    with rt.sessions() as session:
+                        status = session.scalar(stmt.with_only_columns(Document.status))
+                    if status == "ready":
+                        break
+                    if (
+                        status not in ("queued", "processing")
+                        or time.monotonic() >= deadline
+                    ):
+                        raise RuntimeError("Demo upload did not become ready.")
+                    if get_settings().app_env == "test":
+                        if run_once(rt.sessions, get_settings(), rt.store, rt.encoder):
+                            continue
+                    time.sleep(0.2)
             with rt.sessions() as session:
                 doc = session.scalars(stmt).one()
                 chunks = sorted(doc.chunks, key=lambda c: c.chunk_index)

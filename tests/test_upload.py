@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.tokens import create_access_token
 from app.db.models import Document, DocumentChunk, Tenant, User
-from app.services import upload
+from app.services import document_jobs, upload
 from app.services.auth_sessions import new_family
 from app.services.chunking import chunk_text
 from app.services.private_storage import tenant_directory
@@ -109,9 +109,11 @@ def test_upload_round_trip(uploader, sessions, client, storage, is_pdf):
         data,
         params={"tenant_id": "untrusted", "owner_user_id": "untrusted"},
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 202, response.text
     body = response.json()
+    assert body["status"] == "queued"
     assert set(body) == {
+        "status",
         "document_id",
         "name",
         "content_type",
@@ -120,7 +122,12 @@ def test_upload_round_trip(uploader, sessions, client, storage, is_pdf):
         "updated_at",
     }
     with sessions() as session:
+        assert session.get_one(Document, body["document_id"]).status == "queued"
+        assert session.scalar(select(DocumentChunk.id)) is None
+    assert client.run_worker()
+    with sessions() as session:
         doc = session.get_one(Document, body["document_id"])
+        assert doc.status == "ready"
         assert (doc.name, doc.owner_user_id, doc.tenant_id) == (
             name,
             me["user_id"],
@@ -142,28 +149,35 @@ def test_upload_round_trip(uploader, sessions, client, storage, is_pdf):
     [
         ("x.exe", "text/plain", b"words", 415),
         ("x.txt", "application/pdf", b"words", 415),
-        ("x.txt", "text/plain", b"%PDF-1.4\nhello", 422),
-        ("x.txt", "text/plain", b"words\x00binary", 422),
-        ("x.txt", "text/plain", b"\xff", 422),
+        ("x.txt", "text/plain", b"%PDF-1.4\nhello", 202),
+        ("x.txt", "text/plain", b"words\x00binary", 202),
+        ("x.txt", "text/plain", b"\xff", 202),
         ("x.txt", "text/plain", b"", 422),
-        ("x.txt", "text/plain", b" \r\n", 422),
+        ("x.txt", "text/plain", b" \r\n", 202),
         ("x.txt", "text/plain", b"x" * 4097, 413),
         ("../x.txt", "text/plain", b"words", 422),
-        ("x.pdf", "application/pdf", b"plain words", 422),
-        ("x.pdf", "application/pdf", b"%PDF-1.7\nbroken\n%%EOF", 422),
-        ("x.pdf", "application/pdf", pdf_bytes(), 422),
-        ("x.pdf", "application/pdf", pdf_bytes(text=True, encrypted=True), 422),
+        ("x.pdf", "application/pdf", b"plain words", 202),
+        ("x.pdf", "application/pdf", b"%PDF-1.7\nbroken\n%%EOF", 202),
+        ("x.pdf", "application/pdf", pdf_bytes(), 202),
+        ("x.pdf", "application/pdf", pdf_bytes(text=True, encrypted=True), 202),
     ],
 )
-def test_rejected_upload_leaves_no_file_or_records(
-    uploader, sessions, storage, name, mime, data, status
+def test_rejected_upload_leaves_no_file_or_chunks(
+    uploader, sessions, storage, name, mime, data, status, client
 ):
     response = uploader(name, mime, data)
     assert response.status_code == status
     assert str(storage) not in response.text
-    assert not list(storage.rglob("*"))
+    if status == 202:
+        assert client.run_worker()
+        assert not any(p.is_file() for p in storage.rglob("*"))
+        assert client.get("/documents").json() == []
+    else:
+        assert not list(storage.rglob("*"))
     with sessions() as session:
-        assert session.scalar(select(Document.id)) is None
+        assert session.scalars(select(Document.status)).all() == (
+            ["failed"] if status == 202 else []
+        )
         assert session.scalar(select(DocumentChunk.id)) is None
 
 
@@ -180,7 +194,8 @@ def test_upload_requires_bearer(client, storage):
 def test_retries_and_tenant_isolation(uploader, sessions, client, storage):
     def send(data):
         response = uploader("same.txt", "text/plain", data)
-        assert response.status_code == 201
+        assert response.status_code == 202
+        assert client.run_worker()
         return response.json()["document_id"]
 
     first = send(b"one")
@@ -213,7 +228,9 @@ def test_retries_and_tenant_isolation(uploader, sessions, client, storage):
 
 
 @pytest.mark.parametrize("failure", ["fsync", "commit", "chunk"])
-def test_processing_failure_cleanup(uploader, sessions, storage, monkeypatch, failure):
+def test_processing_failure_cleanup(
+    uploader, sessions, storage, monkeypatch, failure, client
+):
     def fail(*args):
         raise SQLAlchemyError("private internal detail")
 
@@ -222,18 +239,24 @@ def test_processing_failure_cleanup(uploader, sessions, storage, monkeypatch, fa
     elif failure == "commit":
         monkeypatch.setattr(Session, "commit", fail)
     else:
-        monkeypatch.setattr(upload, "chunk_text", fail)
+        monkeypatch.setattr(document_jobs, "chunk_text", fail)
     response = uploader("x.txt", "text/plain", b"letters")
-    assert response.status_code == 500
+    if failure == "chunk":
+        assert response.status_code == 202
+        assert client.run_worker()
+    else:
+        assert response.status_code == 500
     assert "private internal detail" not in response.text
     assert not any(p.is_file() for p in storage.rglob("*"))
     with sessions() as session:
-        assert session.scalar(select(Document.id)) is None
+        assert session.scalars(select(Document.status)).all() == (
+            ["failed"] if failure == "chunk" else []
+        )
         assert session.scalar(select(DocumentChunk.id)) is None
 
 
 def test_lost_commit_acknowledgement_preserves_committed_file(
-    uploader, sessions, storage, monkeypatch
+    uploader, sessions, storage, monkeypatch, client
 ):
     commit = Session.commit
 
@@ -247,6 +270,10 @@ def test_lost_commit_acknowledgement_preserves_committed_file(
     with sessions() as session:
         doc = session.scalars(select(Document)).one()
         assert (storage / doc.storage_key).read_bytes() == b"letters"
+        assert doc.status == "queued" and not doc.chunks
+    assert client.run_worker()
+    with sessions() as session:
+        doc = session.scalars(select(Document)).one()
         assert doc.chunks[0].chunk_text == "letters"
 
 
@@ -296,7 +323,7 @@ def test_directory_path_manipulation(tmp_path):
 @pytest.mark.parametrize(
     "failure", ["extraction", "persistence", "rollback", "reconciliation", "cleanup"]
 )
-def test_safe_upload_diagnostics(uploader, caplog, monkeypatch, failure):
+def test_safe_upload_diagnostics(uploader, caplog, monkeypatch, failure, client):
     caplog.set_level("INFO", logger="uvicorn.error")
 
     def fail(*args, **kwargs):
@@ -317,7 +344,9 @@ def test_safe_upload_diagnostics(uploader, caplog, monkeypatch, failure):
         monkeypatch.setattr(upload.os, "fsync", fail)
         monkeypatch.setattr(upload.os, "unlink", fail)
     response = uploader("private-filename-marker.txt", "text/plain", data)
-    assert response.status_code == (422 if failure == "extraction" else 500)
+    assert response.status_code == (202 if failure == "extraction" else 500)
+    if failure == "extraction":
+        assert client.run_worker()
     records = [
         json.loads(r.getMessage()) for r in caplog.records if r.name == "uvicorn.error"
     ]

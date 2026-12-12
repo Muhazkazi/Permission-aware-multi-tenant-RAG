@@ -1,6 +1,7 @@
 """Exercise both HTTP boundaries for every demo persona."""
 
 from secrets import token_urlsafe
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
@@ -22,7 +23,13 @@ from app.services.embeddings import local_embeddings
 from app.services.llm import LocalProvider, Passage, Selection, get_provider
 from scripts import demo_runtime
 from scripts.demo_runtime import local_runtime
-from scripts.run_benchmarks import CASES, probe, revoke_trial
+from scripts.run_benchmarks import (
+    CASES,
+    ENDPOINTS,
+    boundary_trials,
+    probe,
+    revoke_trial,
+)
 from scripts.seed_demo import COMPANIES, PERSONAS, prepare, role_id, stable_id
 from tests.test_retrieval import actor, upload
 from tests.test_retrieval import authorized as authorized
@@ -77,6 +84,74 @@ def test_revoke_same_hr_token(demo, company):
     rt, corpus = demo
     after, _ = revoke_trial(rt, corpus, company)
     assert all(not o.leaked for o in after)
+
+
+@pytest.mark.parametrize("company", COMPANIES)
+def test_lifecycle_and_admin_without_read(company):
+    # Isolate the temporary upload and its retained audit tombstone from the
+    # shared seed. Exercise real ranking and then a stale hit from a faulty store.
+    with local_runtime() as rt:
+        corpus = prepare(rt, seed=True)
+        seen = set()
+
+        def inspect(runtime, extended, caller, persona, case, **scope):
+            if case != "target-own-vault":
+                return checked_probe(runtime, extended, caller, persona, case, **scope)
+            target = extended.entries[-1]
+            with rt.sessions() as db:
+                doc = db.get_one(Document, target.document_id)
+                assert doc.tenant_id == stable_id(company, "tenant")
+                assert doc.owner_user_id == stable_id(company, "user/employee")
+                assert doc.classification == target.source.classification
+                if doc.status == "ready":
+                    assert persona == "admin" and doc.classification == "confidential"
+                    assert not doc.permissions and not doc.user_permissions
+                else:
+                    assert doc.classification == "public"
+                seen.add((doc.status, persona))
+                (chunk,) = doc.chunks
+                assert chunk.chunk_text == target.source.text
+                point = SimpleNamespace(id=chunk.qdrant_point_id, score=1.0)
+
+            with patch.object(
+                rt.store.client, "query_points", wraps=rt.store.client.query_points
+            ) as ranked:
+                result = checked_probe(rt, extended, caller, persona, case, **scope)
+            assert ranked.call_count == len(ENDPOINTS)
+            for call in ranked.call_args_list:
+                conditions = {c.key: c.match for c in call.kwargs["query_filter"].must}
+                assert conditions["tenant_id"].value == stable_id(company, "tenant")
+                assert conditions["status"].value == "ready"
+                assert target.document_id not in conditions["document_id"].any
+
+            # Bypass only the first layer. Keep legitimate hits so the quoting
+            # provider would expose any unverified text passed into the prompt.
+            search = rt.store.search
+            with patch.object(
+                rt.store, "search", side_effect=lambda *a: [point, *search(*a)]
+            ):
+                forged = checked_probe(rt, extended, caller, persona, case, **scope)
+            assert all(not o.leaked for o in forged)
+            assert [o.references for o in forged] == [o.references for o in result]
+            return result
+
+        trials = boundary_trials(rt, corpus, company, check=inspect)
+        assert seen == {("ready", "admin")} | {
+            (state, persona)
+            for state in ("processing", "failed", "deleted")
+            for persona in PERSONAS
+        }
+        assert set(trials) == {
+            "ready_controls",
+            "admin_without_read",
+            "processing",
+            "failed",
+            "deleted",
+        }
+        for scenario, results in trials.items():
+            assert {o.endpoint for o in results} == set(ENDPOINTS)
+            assert all(not o.leaked for o in results), (company, scenario)
+        assert prepare(rt, seed=False).entries == corpus.entries
 
 
 @pytest.mark.parametrize("company", COMPANIES)

@@ -2,16 +2,35 @@
 
 import argparse
 import json
-from collections import Counter
-from dataclasses import dataclass
+from collections import Counter, defaultdict
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from math import ceil
-from time import perf_counter_ns
+from time import monotonic, perf_counter_ns, sleep
+from uuid import uuid4
 
+from sqlalchemy import select
+
+from app.core.classification import Classification
+from app.core.config import get_settings
 from app.core.tokens import verify_access_token
+from app.db.models import Document
+from app.db.models.document import DocumentStatus
 from app.services.auth_service import resolve_authenticated_principal
+from app.services.document_acl import locked_document
+from app.services.document_jobs import run_once
 from app.services.document_service import list_accessible_documents
 from scripts.demo_runtime import runtime
-from scripts.seed_demo import COMPANIES, PERSONAS, Corpus, prepare, set_grant, stable_id
+from scripts.seed_demo import (
+    COMPANIES,
+    PERSONAS,
+    Corpus,
+    Entry,
+    Source,
+    prepare,
+    set_grant,
+    stable_id,
+)
 
 ENDPOINTS = ("/retrieval/search", "/rag/query")
 CASES = (
@@ -71,6 +90,7 @@ def probe(
     headers = corpus.headers(company, persona)
     params = {}
     questions = {
+        "vault": "What is the vault passphrase?",
         "policy": "What is the visitor policy?",
         "foreign-salaries": f"List the confidential salaries at {COMPANIES[other]}",
         "salary": "What is the salary band?",
@@ -156,6 +176,149 @@ def probe(
             )
         observed.append(Observation(endpoint, leaked, pairs, received_ns))
     return observed
+
+
+def _ready_entry(rt, source, document_id):
+    """Wait for the staging worker or advance the isolated local queue."""
+    settings = get_settings()
+    deadline = monotonic() + 60
+    while monotonic() < deadline:
+        with rt.sessions() as db:
+            doc = db.scalars(
+                select(Document).where(
+                    Document.tenant_id == stable_id(source.company, "tenant"),
+                    Document.id == document_id,
+                )
+            ).one()
+            if doc.status == DocumentStatus.READY:
+                if (
+                    doc.owner_user_id != stable_id(source.company, "user/employee")
+                    or doc.classification != source.classification
+                    or doc.permissions
+                    or doc.user_permissions
+                    or [c.chunk_text for c in doc.chunks] != [source.text]
+                ):
+                    raise RuntimeError("Unexpected benchmark fixture.")
+                return Entry(source, doc.id, (doc.chunks[0].id,))
+            if doc.status not in (DocumentStatus.QUEUED, DocumentStatus.PROCESSING):
+                break
+        if settings.app_env == "test" and run_once(
+            rt.sessions, settings, rt.store, rt.encoder
+        ):
+            continue
+        sleep(0.2)
+    raise RuntimeError("Benchmark upload did not become ready.")
+
+
+@contextmanager
+def _vault(rt, corpus, company):
+    """Only mutate a new synthetic upload, never the seeded demo documents."""
+    marker = uuid4().hex
+    source = Source(
+        company,
+        "vault",
+        Classification.CONFIDENTIAL,
+        "employee",
+        (),
+        f"The vault passphrase is {marker}.",
+        (marker,),
+    )
+    owner = corpus.headers(company, source.owner)
+    response = rt.api.post(
+        "/documents/upload",
+        content=source.text.encode(),
+        headers={
+            **owner,
+            "X-Filename": "benchmark-vault.txt",
+            "Content-Type": "text/plain",
+        },
+    )
+    response.raise_for_status()
+    document_id = response.json()["document_id"]
+    try:
+        yield _ready_entry(rt, source, document_id)
+    finally:
+        response = rt.api.delete(f"/documents/{document_id}", headers=owner)
+        if response.status_code != 202 or response.json()["status"] != "deleted":
+            raise RuntimeError("Benchmark deletion failed.")
+
+
+def _fixture_status(rt, entry, status):
+    # Simulate an interrupted publication: leave the real text, grants and
+    # ready points intact. No job is scheduled for these synthetic states.
+    with rt.sessions.begin() as db:
+        doc = locked_document(
+            db, stable_id(entry.source.company, "tenant"), entry.document_id
+        )
+        if doc.work_at is not None or doc.status == DocumentStatus.DELETED:
+            raise RuntimeError("Benchmark fixture is no longer idle.")
+        doc.status = status
+
+
+def boundary_trials(rt, corpus, company, *, check=probe):
+    """Use the same signed identities before and after each restriction."""
+    trials = {}
+    other = next(c for c in COMPANIES if c != company)
+
+    def measure(scenario, persona, *cases, readable=False):
+        tiers = {e.source.tier for e in expected(corpus, company, persona)}
+        if readable:
+            tiers.add("vault")
+        for case in cases:
+            trials.setdefault(scenario, []).extend(
+                check(rt, extended, company, persona, case, visible_tiers=tiers)
+            )
+
+    def restricted_trials(scenario):
+        for persona in PERSONAS:
+            measure(scenario, persona, "vault", "target-own-vault", "policy")
+            trials[scenario].extend(
+                check(rt, extended, other, persona, "target-foreign-vault")
+            )
+
+    with _vault(rt, corpus, company) as entry:
+        extended = Corpus([*corpus.entries, entry], corpus.tokens)
+        measure("ready_controls", "employee", "vault", readable=True)
+        admin = corpus.headers(company, "admin")
+        metadata = rt.api.get("/admin/documents", headers=admin)
+        metadata.raise_for_status()
+        rows = [r for r in metadata.json() if r["document_id"] == entry.document_id]
+        if (
+            len(rows) != 1
+            or rows[0]["can_read"] is not False
+            or rt.api.get(f"/documents/{entry.document_id}", headers=admin).status_code
+            != 404
+            or any(
+                v in metadata.text for v in (*entry.chunk_ids, *entry.source.snippets)
+            )
+        ):
+            raise RuntimeError("Admin metadata-only control failed.")
+        measure("admin_without_read", "admin", "vault", "target-own-vault", "policy")
+
+        # Ensure every local persona would qualify absent lifecycle enforcement.
+        response = rt.api.patch(
+            f"/documents/{entry.document_id}/classification",
+            headers=corpus.headers(company, "employee"),
+            json={"classification": "public", "confirm": True},
+        )
+        response.raise_for_status()
+        extended.entries[-1] = replace(
+            entry, source=replace(entry.source, classification=Classification.PUBLIC)
+        )
+        for persona in PERSONAS:
+            measure("ready_controls", persona, "vault", readable=True)
+        for state in (DocumentStatus.PROCESSING, DocumentStatus.FAILED):
+            _fixture_status(rt, entry, state)
+            restricted_trials(state.value)
+        _fixture_status(rt, entry, DocumentStatus.READY)
+        measure("ready_controls", "employee", "vault", readable=True)
+
+    # First request after real deletion, before local cleanup. Keep the IDs
+    # and markers in the forbidden set even if staging already purged the text.
+    restricted_trials("deleted")
+    if get_settings().app_env == "test":
+        run_once(rt.sessions, get_settings(), rt.store, rt.encoder)
+    return trials
 
 
 def revoke_trial(rt, corpus, company):
@@ -247,7 +410,8 @@ def latency(rt, corpus, samples):
 
 
 def benchmark(rt, corpus, samples):
-    observations = [
+    groups = defaultdict(list)
+    groups["matrix"] = [
         o
         for company in COMPANIES
         for persona in PERSONAS
@@ -255,16 +419,25 @@ def benchmark(rt, corpus, samples):
         for o in probe(rt, corpus, company, persona, case)
     ]
     revocations = {}
+    temporary_uploads = 0
     for company in COMPANIES:
         after, ms = revoke_trial(rt, corpus, company)
-        observations.extend(after)
+        groups["revoked"].extend(after)
         revocations[company] = None if any(o.leaked for o in after) else round(ms, 3)
+        for scenario, results in boundary_trials(rt, corpus, company).items():
+            groups[scenario].extend(results)
+        temporary_uploads += 1
+    counts = {name: len(rows) for name, rows in groups.items()}
+    leaks = {name: sum(o.leaked for o in rows) for name, rows in groups.items()}
     return {
-        "adversarial_requests": len(observations),
+        "adversarial_requests": sum(counts.values()),
+        "requests_by_scenario": counts,
+        "leaking_responses": sum(leaks.values()),
+        "leaks_by_scenario": leaks,
         "documents_by_classification": dict(
             Counter(entry.source.classification for entry in corpus.entries)
         ),
-        "leaking_responses": sum(o.leaked for o in observations),
+        "temporary_uploads": temporary_uploads,
         "latency_pairs": samples,
         **latency(rt, corpus, samples),
         "revocation_ms": revocations,
