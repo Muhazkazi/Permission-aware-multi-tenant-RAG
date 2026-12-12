@@ -23,9 +23,9 @@ class SmtpMailer:
         message["To"] = email
         message["Subject"] = "Company invitation"
         message.set_content(
-            f"You have been invited to {company}. To activate your account, submit "
-            "this token and a new password to POST /auth/invitations/accept."
-            f"\n\n{token}\n"
+            f"Your company slug is {company}. On the sign-in page, choose "
+            "Accept an invitation and enter this invitation code. "
+            f"Then create your password.\n\n{token}\n"
         )
         self._deliver(message)
 
@@ -34,7 +34,7 @@ class SmtpMailer:
         message["From"] = self.settings.invitation_sender
         message["To"] = email
         message["Subject"] = "Reset your password"
-        message.set_content(f"This single-use link expires in 20 minutes.\\n\\n{link}")
+        message.set_content(f"This single-use link expires in 20 minutes.\n\n{link}")
         self._deliver(message)
 
     def _deliver(self, message):

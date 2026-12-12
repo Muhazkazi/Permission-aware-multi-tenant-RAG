@@ -48,5 +48,7 @@ def get_identity(
     return IdentityResponse(
         user_id=principal.user.id,
         tenant_id=principal.tenant_id,
+        company_name=principal.tenant.name,
+        email=principal.user.email,
         roles=sorted(principal.role_names),
     )

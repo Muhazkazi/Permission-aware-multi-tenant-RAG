@@ -18,4 +18,6 @@ class IdentityResponse(BaseModel):
 
     user_id: str
     tenant_id: str
+    company_name: str
+    email: str
     roles: list[str]

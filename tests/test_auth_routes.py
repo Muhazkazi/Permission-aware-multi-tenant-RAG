@@ -163,6 +163,8 @@ def test_identity_endpoint_returns_only_database_resolved_identity() -> None:
     assert response.json() == {
         "user_id": "user-1",
         "tenant_id": "tenant-1",
+        "company_name": "Tenant One",
+        "email": "reader@example.test",
         "roles": ["admin", "reader"],
     }
 

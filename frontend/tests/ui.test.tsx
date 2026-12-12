@@ -1,0 +1,122 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { expect, test, vi } from "vitest";
+import { Badge, Field, Pagination, Table, Tabs, Toast } from "@/components/ui";
+import { Forgot, SignIn, SetPassword } from "@/auth";
+
+test("all three classifications have a label and icon", () => {
+  render(
+    <>
+      <Badge level="Public" />
+      <Badge level="Internal" />
+      <Badge level="Confidential" />
+    </>,
+  );
+  for (const label of ["Public", "Internal", "Confidential"])
+    expect(screen.getByText(label).querySelector("svg")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+});
+test("field associates the error and toggles visibility from the keyboard", async () => {
+  const u = userEvent.setup();
+  render(
+    <Field
+      label="Password"
+      type="password"
+      error="Choose a longer password."
+    />,
+  );
+  const input = screen.getByLabelText("Password");
+  expect(input).toHaveAccessibleDescription("Choose a longer password.");
+  expect(input).toHaveAttribute("type", "password");
+  await u.tab();
+  await u.tab();
+  await u.keyboard("{Enter}");
+  expect(input).toHaveAttribute("type", "text");
+  await u.keyboard(" ");
+  expect(input).toHaveAttribute("type", "password");
+});
+test("pagination limits and plain text in table cells", async () => {
+  const change = vi.fn();
+  const value = "<em>Sample</em>";
+  render(
+    <>
+      <Pagination page={1} pages={3} onChange={change} />
+      <Table>
+        <tbody>
+          <tr>
+            <td>{value}</td>
+          </tr>
+        </tbody>
+      </Table>
+    </>,
+  );
+  expect(screen.getByRole("cell")).toHaveTextContent(value);
+  expect(screen.getByLabelText("Previous page")).toBeDisabled();
+  await userEvent.click(screen.getByLabelText("Next page"));
+  expect(change).toHaveBeenCalledWith(2);
+});
+test("tabs have keyboard navigation and toast can be dismissed", async () => {
+  const close = vi.fn();
+  render(
+    <>
+      <Tabs
+        label="Views"
+        items={{ First: "First view", Second: "Second view" }}
+      />
+      <Toast onClose={close}>Saved</Toast>
+    </>,
+  );
+  const user = userEvent.setup();
+  await user.tab();
+  await user.keyboard("{ArrowRight}");
+  expect(await screen.findByText("Second view")).toBeVisible();
+  await user.click(screen.getByLabelText("Dismiss"));
+  expect(close).toHaveBeenCalledOnce();
+});
+test("sign-in validation never sends empty fields", async () => {
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  render(
+    <MemoryRouter>
+      <SignIn />
+    </MemoryRouter>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(
+    await screen.findByText("Enter your work email address."),
+  ).toBeVisible();
+  expect(send).not.toHaveBeenCalled();
+});
+test("reset requests do not expose account existence, including on retry", async () => {
+  const send = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("private"))
+    .mockResolvedValue(Response.json({ detail: "private" }));
+  vi.stubGlobal("fetch", send);
+  render(
+    <MemoryRouter>
+      <Forgot />
+    </MemoryRouter>,
+  );
+  const u = userEvent.setup();
+  await u.type(screen.getByLabelText("Company slug"), "acme");
+  await u.type(screen.getByLabelText("Work email"), "alex@example.test");
+  await u.click(screen.getByText("Send reset link"));
+  await u.click(await screen.findByText("Try again"));
+  expect(await screen.findByText("Check your email")).toBeVisible();
+  expect(screen.queryByText(/private/)).toBeNull();
+});
+test("a reset link without a fragment shows the next action", () => {
+  render(
+    <MemoryRouter>
+      <SetPassword />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Request a reset link")).toHaveAttribute(
+    "href",
+    "/forgot-password",
+  );
+});

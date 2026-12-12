@@ -1,0 +1,42 @@
+# Folio · Phase 4
+
+Run from the repository root with the Python development environment active and Node.js 24 on PATH. Start the local API with the browser origin set for this PowerShell session. If the API is already running in Docker on port 8000, use the Docker instructions below instead.
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+$env:PUBLIC_ORIGIN = "http://127.0.0.1:5173"
+docker compose --profile mail up -d --wait mysql redis qdrant mailpit
+alembic upgrade head
+uvicorn app.main:app --no-proxy-headers --no-access-log
+```
+
+For a containerized API, set the same `PUBLIC_ORIGIN` in the terminal running Compose. Follow the repository's Docker startup steps including rebuilding the API from this checkout and applying migrations. Start Mailpit with `docker compose --profile mail up -d mailpit`.
+
+In another PowerShell terminal, start Vite.
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Open [Sign in](http://127.0.0.1:5173/sign-in) or the development-only [design system](http://127.0.0.1:5173/design). Use the exact loopback address so the server origin check and secure cookies work. After login the workspace shows the current account and sign-out controls. No document pages are included.
+
+Use the company slug from the invitation. Select **Use two-factor authentication** to verify a code, enroll an authenticator or use a recovery code. Login failures intentionally do not reveal which accounts require a second factor. The [development inbox](http://127.0.0.1:8025) receives invitation codes and password reset links. Opening a reset link removes its fragment immediately. Reopen the email link if you reload the page.
+
+## Verification
+
+From `frontend/` with the Python environment active, run the following commands. Regenerate types after FastAPI schema changes. CI checks for drift.
+
+```powershell
+npm run generate
+npm run build
+npm test
+npx playwright install chromium --only-shell
+npm run e2e
+```
+
+Playwright uses synthetic auth responses and checks every screenshot with axe in both themes at 1440 × 900 and 390 × 844. The PNGs go to the ignored `screenshots/` directory. Run the Python suite and Ruff from the repository root as described in AGENTS.md.
+
+For a local production build preview, stop the Vite development server and run `npm run preview`. Both commands proxy auth requests to FastAPI at 127.0.0.1:8000 while serving the emailed GET /auth/password-reset page from the frontend. The production build omits /design. A separate static host must serve the SPA for browser routes, proxy the same API requests and send the security headers from vite.config.ts, including frame-ancestors in the HTTP response.

@@ -48,6 +48,8 @@ def test_signed_login_reads_document_using_database_role(
     assert identity.json() == {
         "user_id": claims["sub"],
         "tenant_id": claims["tenant_id"],
+        "company_name": "First",
+        "email": "reader@example.test",
         "roles": ["reader"],
     }
     response = client.get(f"/documents/{shared_document}")

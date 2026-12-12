@@ -1,0 +1,191 @@
+@import "tailwindcss";
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --background: #f7f8fa;
+  --surface: #ffffff;
+  --border: #e3e6eb;
+  --text: #14181f;
+  --muted: #5b6472;
+  --accent: #1f5eff;
+  --success: #137a4b;
+  --warning: #9a5b00;
+  --danger: #b42318;
+  --control: #848d9c;
+  --on-accent: var(--surface);
+  --shade: #10182826;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #10151d;
+  --surface: #181f2b;
+  --border: #303a49;
+  --text: #f1f5fc;
+  --muted: #aab6c9;
+  --accent: #86aeff;
+  --success: #6bdcaa;
+  --warning: #f7c477;
+  --danger: #ff938b;
+  --control: #728198;
+  --on-accent: var(--background);
+  --shade: #060b1580;
+}
+@theme inline {
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --color-bg: var(--background);
+  --color-surface: var(--surface);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-primary: var(--accent);
+  --color-on-primary: var(--on-accent);
+  --color-control: var(--control);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --radius-card: 10px;
+  --radius-md: 6px;
+  --text-title: 28px;
+  --text-title--line-height: 36px;
+  --shadow-float: 0 8px 24px var(--shade);
+}
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body,
+  [data-theme] {
+    @apply bg-bg text-ink;
+  }
+  body {
+    @apply text-sm;
+  }
+  body {
+    font-synthesis: none;
+  }
+  h1 {
+    @apply text-title font-semibold tracking-[-0.035em];
+  }
+  h2 {
+    @apply text-xl font-semibold tracking-tight;
+  }
+  h3 {
+    @apply text-base font-semibold;
+  }
+  button,
+  a,
+  input,
+  select {
+    transition:
+      background-color 150ms,
+      border-color 150ms,
+      color 150ms;
+  }
+  button:enabled,
+  select:enabled {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  a {
+    @apply font-medium text-primary underline-offset-4 hover:underline;
+  }
+  svg {
+    @apply size-4 shrink-0;
+  }
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  th,
+  td {
+    @apply p-3 text-left;
+  }
+  th {
+    @apply bg-bg text-muted font-medium;
+  }
+  tr {
+    @apply border-b;
+  }
+  input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  dialog::backdrop {
+    background: var(--shade);
+  }
+}
+@layer components {
+  .paper {
+    position: relative;
+    isolation: isolate;
+  }
+  .paper::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image:
+      linear-gradient(to right, var(--border) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    background-position: center;
+    mask-image: radial-gradient(ellipse at center, black, transparent 80%);
+  }
+  .control {
+    @apply w-full min-w-0 h-11 rounded-md border border-control bg-surface px-3 text-base sm:text-sm disabled:bg-bg disabled:text-muted disabled:cursor-not-allowed aria-invalid:border-danger;
+  }
+  .factor {
+    cursor: pointer;
+    appearance: none;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--control);
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+  }
+  .factor:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .factor:checked::after {
+    content: "";
+    width: 6px;
+    height: 10px;
+    border: solid var(--on-accent);
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+  .stack {
+    @apply flex flex-col gap-5;
+  }
+  .link {
+    @apply text-primary font-medium hover:underline underline-offset-4;
+  }
+  .region {
+    @apply mx-auto w-full max-w-[1200px] px-5 sm:px-8 py-8;
+  }
+  .reading {
+    @apply max-w-[760px];
+  }
+  .skeleton {
+    @apply rounded-md bg-line;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
