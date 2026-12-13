@@ -15,6 +15,8 @@ export default defineConfig({
       url: "http://127.0.0.1:8011/health",
       env: {
         PUBLIC_ORIGIN: baseURL,
+        DEMO_MODE: "true",
+        DEMO_PASSWORD_KEY: process.env.ASK_TEST_PASSWORD,
         ASK_TEST_PASSWORD: process.env.ASK_TEST_PASSWORD,
       },
     },

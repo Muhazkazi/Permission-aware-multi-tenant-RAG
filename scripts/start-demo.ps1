@@ -65,6 +65,8 @@ try {
     }
 
     $env:REDIS_HOST_PORT = '16379'
+    $env:DEMO_MODE = 'true'
+    $env:PUBLIC_ORIGIN = 'http://127.0.0.1:5173'
     $config = Invoke-Demo config --format json | Out-String | ConvertFrom-Json
     $api = $config.services.api
     $dbEnv = $config.services.mysql.environment
@@ -135,8 +137,8 @@ try {
     }
     if (-not $ready) { throw 'The staging API did not become healthy on port 8000.' }
     Invoke-Demo exec -T api python -c "import httpx; httpx.get('http://qdrant:6333/readyz', timeout=5).raise_for_status()"
-    Invoke-Demo exec -T -e DEMO_PASSWORD_KEY api python -m scripts.seed_demo --staging-url http://127.0.0.1:8000 --show-logins
-    Write-Host 'Swagger UI: http://127.0.0.1:8000/docs'
+    Invoke-Demo exec -T api python -m scripts.seed_demo --staging-url http://127.0.0.1:8000
+    Write-Host 'Sample companies are ready. Start Vite in frontend and open http://127.0.0.1:5173/sign-in.'
 } catch {
     if ($pausedId) {
         docker @compose stop api

@@ -21,6 +21,8 @@ class Settings(BaseSettings):
 
     app_name: str = "Permission-Aware Multi-Tenant RAG API"
     app_env: str = "development"
+    demo_mode: bool = False
+    demo_password_key: SecretStr | None = None
     app_version: str = "0.1.0"
     upload_dir: Path = Path.home() / ".permission-aware-rag" / "uploads"
     max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1, le=32 * 1024 * 1024)
@@ -68,6 +70,9 @@ class Settings(BaseSettings):
     def validate_production_jwt_settings(self) -> "Settings":
         """Require a usable signing configuration when running in production."""
 
+        production = self.app_env.strip().casefold() in {"production", "prod"}
+        if production and self.demo_mode:
+            raise ValueError("DEMO_MODE cannot be enabled in production.")
         url = urlsplit(self.public_origin)
         if (
             not url.hostname
@@ -91,7 +96,7 @@ class Settings(BaseSettings):
             ip_address(self.trusted_proxy_ip)
         if self.mfa_encryption_key:
             Fernet(self.mfa_encryption_key.get_secret_value().encode())
-        if self.app_env.lower() in {"production", "prod"}:
+        if production:
             self.require_jwt_secret()
             if not self.mfa_encryption_key or url.scheme != "https":
                 raise ValueError(

@@ -187,7 +187,7 @@ def test_access_changes_on_same_token(company, change):
                     assert all(not o.leaked for o in observations), (change, tier, case)
 
         if change == "user_grant":
-            check({"policy", "runbook"})
+            check({"policy", "runbook", "finance"})
             for granted in (True, False):
                 with rt.sessions() as session:
                     change_read_grant(
@@ -198,7 +198,7 @@ def test_access_changes_on_same_token(company, change):
                         user_id=uid,
                         grant=granted,
                     )
-                check(all_tiers if granted else {"policy", "runbook"})
+                check(all_tiers if granted else {"policy", "runbook", "finance"})
         else:
             check(all_tiers)
             if change == "classify":
@@ -210,7 +210,7 @@ def test_access_changes_on_same_token(company, change):
                         document_id=entries["runbook"].document_id,
                         classification="confidential",
                     )
-                check({"policy", "salary"})
+                check({"policy", "salary", "finance"})
             elif change == "role_removal":
                 with rt.sessions.begin() as session:
                     session.delete(
@@ -276,19 +276,19 @@ def test_seed_rerun_preserves_records_and_vectors(demo):
                     Document.classification
                 )
             ).all()
-        ) == {"public": 2, "internal": 2, "confidential": 2}
+        ) == {"public": 3, "internal": 6, "confidential": 3}
         for model, expected in [
-            (Tenant, 2),
-            (User, 6),
-            (Role, 6),
-            (UserRole, 6),
-            (Document, 6),
-            (DocumentChunk, 8),
-            (DocumentPermission, 8),
+            (Tenant, 3),
+            (User, 9),
+            (Role, 9),
+            (UserRole, 9),
+            (Document, 12),
+            (DocumentChunk, 15),
+            (DocumentPermission, 12),
         ]:
             assert session.scalar(select(func.count()).select_from(model)) == expected
-    assert rt.store.client.count(rt.store.collection, exact=True).count == 8
-    assert sum(p.is_file() for p in get_settings().upload_dir.rglob("*")) == 6
+    assert rt.store.client.count(rt.store.collection, exact=True).count == 15
+    assert sum(p.is_file() for p in get_settings().upload_dir.rglob("*")) == 12
 
 
 def test_staging_guard_rejects_application_database_before_io(monkeypatch):
@@ -313,7 +313,7 @@ def test_seed_upgrades_existing_demo_documents():
         # Simulate a corpus immediately after the migration backfilled SQL.
         with rt.sessions.begin() as session:
             session.execute(update(Document).values(classification="confidential"))
-        points, _ = rt.store.client.scroll(rt.store.collection)
+        points, _ = rt.store.client.scroll(rt.store.collection, limit=20)
         rt.store.client.set_payload(
             rt.store.collection,
             {"classification": "restricted"},
@@ -323,8 +323,8 @@ def test_seed_upgrades_existing_demo_documents():
         upgraded = prepare(rt, seed=True)
         assert upgraded.entries == first.entries
         levels = {e.document_id: e.source.classification for e in upgraded.entries}
-        points, _ = rt.store.client.scroll(rt.store.collection)
-        assert len(points) == 8
+        points, _ = rt.store.client.scroll(rt.store.collection, limit=20)
+        assert len(points) == 15
         assert all(
             p.payload["classification"] == levels[p.payload["document_id"]]
             for p in points

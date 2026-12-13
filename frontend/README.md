@@ -49,6 +49,13 @@ The CSV contains queries across all pages in the selected period. **Admin
 activity** includes the export event. These pages confer no document read
 grant.
 
+**Send feedback** opens a product or bug report on every page. Sign in
+to submit it to your own company. Rate an answer using its thumbs and
+optionally add a reason and comment. Only your explicit report is sent.
+Keep sensitive information out of comments. Admins can filter submissions
+and change status in [Feedback](http://127.0.0.1:5173/administration/feedback).
+For a sample-data session, follow the [demo script](../docs/demo-script.md).
+
 ## Verification
 
 From `frontend/` with the Python environment active, run the following commands. Regenerate types after FastAPI schema changes. CI checks for drift.
@@ -63,4 +70,4 @@ npm run e2e
 
 Playwright starts Vite on port 5174 and an isolated FastAPI server and worker on port 8011 with temporary SQLite, in-memory Qdrant and FakeRedis. The Ask and Documents tests sign in as HR, employee and admin and exercise live grant revocation. Documents screenshots use the isolated API. The sign-in and Ask galleries use synthetic responses. The administration suite covers direct HTTP denials, account and role changes, CSV exports and policy enforcement. All galleries check accessibility with axe in both themes at 1440 × 900 and 390 × 844. The PNGs go to the ignored `screenshots/` directory. Run the Python suite and Ruff from the repository root as described in AGENTS.md.
 
-For a local production build preview, stop the Vite development server and run `npm run preview`. Both commands proxy auth requests, `POST /rag/query`, `/documents/*`, `/admin/*` and `/audit/*` to FastAPI at 127.0.0.1:8000. Serve the browser routes `GET /documents`, `GET /administration/*` and `GET /auth/password-reset` from the frontend. The production build omits /design. A separate static host must serve the SPA for browser routes, proxy the same API requests without buffering streamed progress and send the security headers from vite.config.ts, including frame-ancestors in the HTTP response.
+For a local production build preview, stop the Vite development server and run `npm run preview`. Both commands proxy auth requests, `GET /health`, `POST /feedback`, `POST /rag/query`, `/documents/*`, `/admin/*` and `/audit/*` to FastAPI at 127.0.0.1:8000. Serve the browser routes `GET /documents`, `GET /administration/*` and `GET /auth/password-reset` from the frontend. The production build omits /design. A separate static host must serve the SPA for browser routes, proxy the same API requests without buffering streamed progress and send the security headers from vite.config.ts, including frame-ancestors in the HTTP response.

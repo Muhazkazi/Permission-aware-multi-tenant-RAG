@@ -23,6 +23,7 @@ class CitedPassage(BaseModel):
 
 
 class RagResponse(BaseModel):
+    request_id: str
     answer: str
     passages: list[CitedPassage]
     citations: list[Citation]

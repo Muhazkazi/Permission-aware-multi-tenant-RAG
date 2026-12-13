@@ -33,7 +33,13 @@ export class ApiError extends Error {
 export type ReportPath = `/admin/${string}` | `/audit/${string}`;
 type DocumentPath = `/documents/${string}` | `/admin/documents/${string}`;
 async function send(
-  path: AuthPath | "/rag/query" | DocumentPath | ReportPath,
+  path:
+    | AuthPath
+    | "/auth/demo/login"
+    | "/feedback"
+    | "/rag/query"
+    | DocumentPath
+    | ReportPath,
   options: RequestInit,
 ) {
   const response = await fetch(path, {
@@ -45,7 +51,10 @@ async function send(
   if (!response.ok) throw new ApiError(response.status);
   return response;
 }
-async function request<T>(path: AuthPath, options: RequestInit): Promise<T> {
+async function request<T>(
+  path: AuthPath | "/auth/demo/login",
+  options: RequestInit,
+): Promise<T> {
   const response = await send(path, options);
   return response.status === 204 ? (undefined as T) : response.json();
 }
@@ -105,9 +114,21 @@ export function refresh() {
   }
   return refreshing;
 }
-export async function login(credentials: Schema["LoginRequest"]) {
-  await locked(async () => {
-    const token = await submit("/auth/login", credentials);
+export function login(credentials: Schema["LoginRequest"]) {
+  return beginSession(() => submit("/auth/login", credentials));
+}
+export function demoLogin(preset: string) {
+  return beginSession(() =>
+    request<Schema["TokenResponse"]>("/auth/demo/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset }),
+    }),
+  );
+}
+function beginSession(signIn: () => Promise<Schema["TokenResponse"]>) {
+  return locked(async () => {
+    const token = await signIn();
     clear();
     access = token.access_token;
     channel?.postMessage("changed");
@@ -249,8 +270,22 @@ export function downloadReport(path: ReportPath) {
   return authenticated(path, {}, (response) => response.blob());
 }
 
+export function sendFeedback(
+  data: Schema["Rating"] | Schema["ProductFeedback"],
+) {
+  return authenticated(
+    "/feedback",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    },
+    async () => {},
+  );
+}
+
 async function authenticated<T>(
-  path: DocumentPath | ReportPath | "/rag/query",
+  path: DocumentPath | ReportPath | "/rag/query" | "/feedback",
   options: RequestInit,
   read: (response: Response) => Promise<T>,
 ): Promise<T> {

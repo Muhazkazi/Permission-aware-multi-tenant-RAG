@@ -1,3 +1,4 @@
+import { RateAnswer } from "./feedback";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -229,7 +230,7 @@ function evidence(result: Schema["RagResponse"]): Evidence[] {
   });
 }
 
-type Turn = { question: string; passages: Evidence[] };
+type Turn = { requestId: string; question: string; passages: Evidence[] };
 
 export function Ask() {
   const [draft, setDraft] = useState("");
@@ -260,7 +261,10 @@ export function Ask() {
       if (controller.signal.aborted) return;
       const passages = evidence(result);
       setDraft("");
-      setTurns((old) => [{ question, passages }, ...old]);
+      setTurns((old) => [
+        { question, passages, requestId: result.request_id },
+        ...old,
+      ]);
     } catch {
       if (!controller.signal.aborted) setFailed(question);
     } finally {
@@ -296,15 +300,16 @@ export function Ask() {
             retry={() => submit(failed)}
           />
         )}
-        {turns.map(({ question, passages }) => (
+        {turns.map(({ question, passages, requestId }) => (
           <article
             className="py-6 border-t first:pt-0 first:border-0"
-            key={question}
+            key={requestId}
           >
             <h2 className="whitespace-pre-wrap wrap-anywhere mb-4">
               {question}
             </h2>
             <Answer passages={passages} />
+            <RateAnswer requestId={requestId} />
           </article>
         ))}
       </div>

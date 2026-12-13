@@ -31,7 +31,7 @@ def query(
     """Accept application/x-ndjson for progress after audited retrieval."""
     start = perf_counter()
     try:
-        hits = retrieve(
+        request_id, hits = retrieve(
             request,
             principal,
             session,
@@ -51,6 +51,7 @@ def query(
             raise HTTPException(503, "Answer generation is unavailable.") from None
         end = perf_counter()
         return RagResponse(
+            request_id=request_id,
             answer=answer,
             passages=passages,
             model=provider.model,

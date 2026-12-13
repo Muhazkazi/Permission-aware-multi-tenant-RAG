@@ -17,11 +17,12 @@ def main():
         "--once", action="store_true", help="Attempt one due job and exit"
     )
     args = parser.parse_args()
+    settings = get_settings()
     while True:
         try:
             worked = run_once(
                 get_session_factory(),
-                get_settings(),
+                settings,
                 get_vector_store(),
                 get_embeddings(),
             )

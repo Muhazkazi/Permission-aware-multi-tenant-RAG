@@ -114,6 +114,9 @@ including SQL commit, vector ACL sync and the next request.
 
 ### Run the demo and evaluation
 
+The current seed contains three companies, nine personas and twelve documents,
+including finance instructions. The dated figures above use the earlier corpus.
+
 After installing the project with its dev dependencies, run from the checkout:
 
 ```powershell
@@ -162,11 +165,19 @@ It creates an ignored `.env.demo.local` on first use with separate random MySQL,
 JWT and demo secrets. Keep this file for subsequent starts. Re-running verifies
 existing documents and reapplies the demo grants.
 
-Open [Swagger UI](http://127.0.0.1:8000/docs). The terminal prints one login JSON
-object and a short-lived bearer token for each persona. Paste an object into
-`POST /auth/login` to get a fresh token. In **Authorize**, paste the token value
-without the `Bearer ` prefix. Try `POST /rag/query` with
-`{"query":"What is the salary band?"}` as Acme HR and then as Acme employee.
+The launcher opts this staging API into `DEMO_MODE=true`. Start the
+[frontend](frontend/README.md), open [Sign in](http://127.0.0.1:5173/sign-in)
+and choose **Demo account → Try demo**. Use separate browser profiles for
+HR and employee. Follow the [ten-minute demo](docs/demo-script.md) and
+[pilot worksheet](docs/pilot-feedback.md) with fictional data only.
+
+The default is `DEMO_MODE=false`. The quick-login endpoint exists only in
+demo mode. It verifies a fixed sample account using the dedicated
+`DEMO_PASSWORD_KEY` (at least 32 random characters), checks the seeded
+company and user IDs and refuses accounts requiring MFA. Anyone who can
+reach the demo can use its fictional admins. Never expose it publicly or
+point it at customer data. Both API and worker reject demo mode at startup
+when `APP_ENV` is `production` or `prod`, ignoring case and outer whitespace.
 
 The demo API binds to loopback port 8000. `-SwitchApi` allows the runner to
 pause an API from this checkout already using that port. It leaves the primary
@@ -183,20 +194,40 @@ docker compose start api
 To run the full benchmark against the running demo from PowerShell:
 
 ```powershell
-$key = (Select-String -LiteralPath .env.demo.local -Pattern '^DEMO_PASSWORD_KEY=(.+)$').Matches[0].Groups[1].Value
-try {
-    $env:DEMO_PASSWORD_KEY = $key
-    docker compose -f docker-compose.yml --env-file .env.demo.local -p rag-demo exec -T -e DEMO_PASSWORD_KEY api python -m scripts.run_benchmarks --staging-url http://127.0.0.1:8000
-} finally {
-    Remove-Item Env:DEMO_PASSWORD_KEY
-    Remove-Variable key
-}
+docker compose -f docker-compose.yml --env-file .env.demo.local -p rag-demo exec -T api python -m scripts.run_benchmarks --staging-url http://127.0.0.1:8000
 ```
 
 The benchmark writes retrieval audits and temporarily revokes and restores
 each HR salary grant. It also creates and deletes a test upload per company.
 The worker cleans up the files and vectors. Tombstones and audit history remain.
 A MySQL advisory lock serializes corpus tools.
+
+## Feedback
+
+Signed-in users can rate each answer once, including a no-results response.
+The JSON and streamed forms of `POST /rag/query` return a `request_id`.
+`POST /feedback` accepts an answer vote with this ID and an optional reason
+and comment, or a product or bug report with a required comment. Only the
+original caller in the original company can rate the request. Comments are
+limited to 2,000 characters. Do not include sensitive data in them.
+
+Admins review their company’s submissions in **Administration → Feedback**.
+`GET /admin/feedback` supports kind, status, vote, reason, limit and offset.
+`PATCH /admin/feedback/{feedback_id}` changes the status to new, reviewed
+or resolved. The queue contains no questions, answers, source material,
+request IDs or author identifiers. Comments are visible to company admins.
+
+Platform operators with database access can export cross-company counts.
+
+```powershell
+python -m scripts.feedback_totals > feedback-totals.json
+# Or run inside a current Compose API container
+docker compose exec -T api python -m scripts.feedback_totals
+```
+
+This prints one JSON object with total submissions and separate counts by
+kind, vote, reason and status. It selects no comments, queries or identifiers.
+There is no global web endpoint. Keep small-sample counts internal.
 
 ## Limitations & Production Roadmap
 
@@ -676,7 +707,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
 docker compose build api worker
 docker compose up -d --wait mysql redis qdrant
-docker compose run --rm --no-deps api alembic upgrade 20261213_0011
+docker compose run --rm --no-deps api alembic upgrade 20261213_0012
 docker compose up -d api worker
 ```
 
@@ -705,12 +736,14 @@ API processes before upgrading. Older code cannot enforce deletion or readiness.
 Downgrade is blocked while any document is not ready.
 Revision `20261213_0011` adds append-only, tenant-scoped security alerts for
 dropped retrieval results. It retains historical audits and blocks downgrade.
+Revision `20261213_0012` adds feedback and a unique index to enforce request
+ownership. Downgrade is blocked while feedback exists.
 
 ```powershell
 docker compose build api worker
 docker compose stop api worker
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261213_0011
+docker compose run --rm --no-deps api alembic upgrade 20261213_0012
 docker compose up -d --no-build --force-recreate api worker
 ```
 

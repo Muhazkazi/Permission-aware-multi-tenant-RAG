@@ -42,7 +42,7 @@ def retrieve(
     *,
     action: str = "retrieval.search",
     model: str | None = None,
-) -> list[SearchHit]:
+) -> tuple[str, list[SearchHit]]:
     # Keep only scalar identity across rollback, which expires ORM instances.
     tenant_id, user_id = principal.tenant_id, principal.user.id
     roles = {role.id for role in principal.roles}
@@ -122,7 +122,7 @@ def retrieve(
         )
         persist_alerts()
         session.commit()
-        return hits
+        return request_id, hits
     except Exception as error:
         log_error("retrieval_failed", reason=stage, error_type=type(error).__name__)
         try:

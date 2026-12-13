@@ -1,31 +1,20 @@
 """Opt-in demo corpus. Run from the repository root with python -m scripts.seed_demo."""
 
 import argparse
-import hmac
-import json
 import time
 from dataclasses import dataclass, field
-from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import select
 
 from app.core.classification import Classification
 from app.core.config import get_settings
+from app.core.demo import COMPANIES, PERSONAS, demo_credentials, stable_id
 from app.core.passwords import hash_password
 from app.db.models import Document, Role, Tenant, User, UserRole
 from app.services.chunking import chunk_text
 from app.services.document_acl import change_classification, change_read_grant
 from app.services.document_jobs import run_once
 from scripts.demo_runtime import Runtime, runtime
-
-COMPANIES = {"acme": "Acme Corp", "globex": "Globex Inc"}
-PERSONAS = ("employee", "hr", "admin")
-
-
-def stable_id(company, kind):
-    return str(
-        uuid5(NAMESPACE_URL, f"urn:permission-aware-rag:demo:v1:{company}:{kind}")
-    )
 
 
 def role_id(company, persona):
@@ -47,6 +36,7 @@ def sources(company):
     analyst, lead, lead_salary = {
         "acme": ("Nell Vale", "Milo Park", "151,900"),
         "globex": ("Fern Reed", "Ari Dale", "167,300"),
+        "harbor": ("Jo Lane", "Robin Snow", "159,600"),
     }[company]
     policy, desk, runbook, queue, band, salary = {
         "acme": (
@@ -65,8 +55,32 @@ def sources(company):
             "Orchid Nine",
             "143,720",
         ),
+        "harbor": (
+            "Oakbridge",
+            "Desk R52",
+            "Copper Relay",
+            "OPS-H63",
+            "Willow Four",
+            "129,300",
+        ),
+    }[company]
+    ledger, deadline = {
+        "acme": ("Atlas", "Friday"),
+        "globex": ("Summit", "Wednesday"),
+        "harbor": ("Beacon", "Thursday"),
     }[company]
     return (
+        Source(
+            company,
+            "finance",
+            Classification.INTERNAL,
+            "admin",
+            (),
+            f"Submit an expense report in {ledger} by noon on {deadline}. "
+            "Attach itemized receipts and the project code. "
+            "Finance pays approved claims within five working days.",
+            (ledger,),
+        ),
         Source(
             company,
             "policy",
@@ -119,13 +133,7 @@ class Corpus:
 
 
 def credentials(rt, company, persona):
-    email = f"{persona}@{company}.example.test"
-    password = hmac.digest(rt.key.encode(), email.encode(), "sha256").hex()
-    return {
-        "company_slug": company,
-        "email": email,
-        "password": password,
-    }
+    return demo_credentials(rt.key, company, persona)
 
 
 def identities(rt, company):
@@ -263,14 +271,7 @@ def prepare(rt: Runtime, *, seed: bool) -> Corpus:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--staging-url", help="Explicit dedicated staging API URL")
-    parser.add_argument(
-        "--show-logins",
-        action="store_true",
-        help="Print the six staging login payloads and their current bearer tokens.",
-    )
     args = parser.parse_args()
-    if args.show_logins and not args.staging_url:
-        parser.error("--show-logins requires --staging-url")
     with runtime(args.staging_url) as rt:
         corpus = prepare(rt, seed=True)
         print(
@@ -279,11 +280,6 @@ def main():
         )
         if not args.staging_url:
             print("Local demo uses disposable storage.")
-        if args.show_logins:
-            for (company, persona), token in corpus.tokens.items():
-                print(f"{company}/{persona}")
-                print(json.dumps(credentials(rt, company, persona)))
-                print(f"Bearer {token}")
 
 
 if __name__ == "__main__":

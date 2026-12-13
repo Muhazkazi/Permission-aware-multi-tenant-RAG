@@ -43,6 +43,7 @@ class RetrievalAuditLog(Base):
             "outcome IN ('success', 'no_results', 'denied', 'error')",
             name="ck_retrieval_audit_logs_outcome",
         ),
+        Index("uq_retrieval_feedback_owner", "tenant_id", "user_id", "id", unique=True),
         Index("ix_retrieval_audit_logs_tenant_created_at", "tenant_id", "created_at"),
         Index(
             "ix_retrieval_audit_logs_tenant_user_created_at",

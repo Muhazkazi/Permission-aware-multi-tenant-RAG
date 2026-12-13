@@ -47,6 +47,9 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
         );
     }
   }
+  await page.route("**/health", (route) =>
+    route.fulfill({ json: { status: "ok" } }),
+  );
   await page.route("**/auth/**", async (route) => {
     if (route.request().isNavigationRequest()) return route.continue();
     const path = new URL(route.request().url()).pathname;
@@ -225,6 +228,7 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
     (route) =>
       route.fulfill({
         json: {
+          request_id: crypto.randomUUID(),
           citations: [
             {
               chunk_id: "a",
@@ -251,6 +255,7 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
     (route) =>
       route.fulfill({
         json: {
+          request_id: crypto.randomUUID(),
           citations: [],
           passages: [],
         },

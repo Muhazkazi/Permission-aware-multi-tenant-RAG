@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "../components/layout";
 import type { Schema } from "../lib/session";
+import { Feedback } from "./feedback";
 import { People, Roles } from "./directory";
 import {
   ActivityList,
@@ -94,6 +95,8 @@ export default function Admin({
       return <DocumentActivity />;
     case "admin-activity":
       return <AdminActivity />;
+    case "feedback":
+      return <Feedback />;
     case "security":
       return <Security />;
     default:

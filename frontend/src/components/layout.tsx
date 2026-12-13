@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { Moon, Sun, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
+import { SendFeedback } from "../feedback";
 import { Button } from "./ui";
 
 export const Appearance = createContext({ dark: false, toggle: () => {} });
@@ -41,7 +42,10 @@ export function Masthead() {
   return (
     <header className="h-16 flex items-center justify-between px-5 sm:px-10 border-b bg-surface">
       <Logo />
-      <ThemeButton />
+      <div className="flex gap-2 items-center">
+        <SendFeedback />
+        <ThemeButton />
+      </div>
     </header>
   );
 }

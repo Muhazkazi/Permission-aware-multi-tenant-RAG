@@ -12,6 +12,7 @@ import {
   Files,
   MonitorOff,
   ChevronDown,
+  MessagesSquare,
   MessageSquareText,
   LogOut,
   Menu,
@@ -21,6 +22,7 @@ import { DropdownMenu as MenuUI } from "radix-ui";
 import { identity, logout, type Schema } from "./lib/session";
 import { Button, Drawer, ErrorState, Skeleton } from "./components/ui";
 import { Logo, Masthead, PageHeader, ThemeButton } from "./components/layout";
+import { SendFeedback } from "./feedback";
 import { Ask } from "./ask";
 import { Documents } from "./documents";
 
@@ -32,6 +34,7 @@ const adminLinks = [
   ["document-activity", "Document activity", FileClock],
   ["admin-activity", "Admin activity", History],
   ["security", "Security", ShieldCheck],
+  ["feedback", "Feedback", MessagesSquare],
 ] as const;
 
 function Navigation({ admin }: { admin: boolean }) {
@@ -141,6 +144,7 @@ function Workspace({
           <span className="truncate mr-auto font-medium">
             {user.company_name}
           </span>
+          <SendFeedback signedIn />
           <ThemeButton />
           <AccountMenu email={user.email} end={end} />
         </header>

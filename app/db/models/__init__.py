@@ -9,6 +9,7 @@ from app.db.models.document import Document
 from app.db.models.document_chunk import DocumentChunk
 from app.db.models.document_permission import DocumentPermission
 from app.db.models.document_user_permission import DocumentUserPermission
+from app.db.models.feedback import Feedback
 from app.db.models.management import AdminAuditLog, DocumentApproval, Invitation
 from app.db.models.role import Role
 from app.db.models.security import SecurityAlert
@@ -19,6 +20,7 @@ from app.db.models.user_role import UserRole
 
 __all__ = [
     "AdminAuditLog",
+    "Feedback",
     "Invitation",
     "LoginSession",
     "RefreshCredential",

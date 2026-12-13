@@ -22,6 +22,7 @@ from app.integrations.mail import get_mailer
 from app.main import app
 from app.services.document_jobs import run_once
 from scripts.demo_runtime import local_runtime
+from scripts.seed_demo import prepare
 
 
 def seed(rt, slug, password):
@@ -128,6 +129,8 @@ def work(rt, stop):
 
 if __name__ == "__main__":
     with local_runtime() as runtime:
+        runtime.key = os.environ["DEMO_PASSWORD_KEY"]
+        prepare(runtime, seed=True)
         app.dependency_overrides[get_mailer] = lambda: Mock()
         for width in (1440, 390):
             for theme in ("light", "dark"):

@@ -8,6 +8,8 @@ services:
       - "${API_HOST_BIND:-0.0.0.0}:${API_HOST_PORT:-8000}:8000"
     environment: &app-environment
       APP_ENV: ${APP_ENV:-development}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      DEMO_PASSWORD_KEY: ${DEMO_PASSWORD_KEY:-}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:8000}
       TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}

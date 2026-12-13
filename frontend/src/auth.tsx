@@ -139,7 +139,7 @@ function accountFieldsFor(
     </>
   );
 }
-export function SignIn() {
+export function SignIn({ demo }: { demo?: ReactNode }) {
   const form = useForm({
     resolver: zodResolver(credentials),
     defaultValues: { factor: false },
@@ -172,6 +172,7 @@ export function SignIn() {
         </>
       }
     >
+      {demo}
       <Form
         label={form.watch("factor") ? "Continue" : "Sign in"}
         busy={isSubmitting}

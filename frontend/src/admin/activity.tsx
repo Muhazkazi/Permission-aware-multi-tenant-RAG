@@ -21,7 +21,7 @@ import {
   useReport,
 } from "./shared";
 
-function Time({ value }: { value: string }) {
+export function Time({ value }: { value: string }) {
   const date = new Date(value + "Z");
   return (
     <time

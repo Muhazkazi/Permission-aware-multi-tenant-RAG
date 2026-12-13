@@ -35,7 +35,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
     // Leave the emailed reset page to the router. Preserve the browser Origin.
     proxy: {
       "^/auth/(?!password-reset(?:$|[?]))": api,
-      "^/rag/query$": api,
+      "^/(rag/query|health|feedback)$": api,
       "^/(admin|audit|documents)/.+": api,
     },
   };

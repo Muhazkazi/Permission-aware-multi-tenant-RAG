@@ -25,6 +25,7 @@ def search(
     encoder: Annotated[Embeddings, Depends(get_embeddings)],
 ) -> list[SearchHit]:
     try:
-        return retrieve(request, principal, session, store, encoder)
+        _, hits = retrieve(request, principal, session, store, encoder)
+        return hits
     except RetrievalError:
         raise HTTPException(503, "Search is unavailable.") from None

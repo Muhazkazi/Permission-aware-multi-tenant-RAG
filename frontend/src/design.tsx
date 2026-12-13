@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { Mail, ShieldCheck } from "lucide-react";
 import { Appearance, Masthead, PageHeader } from "./components/layout";
 import { AccountStatus, AdminTable, Stepper } from "./admin/shared";
+import { RateAnswer } from "./feedback";
 import { Answer, QuestionBox } from "./ask";
 import {
   ClassificationChoices,
@@ -189,6 +190,7 @@ function Samples({ dark }: { dark: boolean }) {
           },
         ]}
       />
+      <RateAnswer requestId="sample" />
       <Answer passages={[]} />
       <h3>Administration</h3>
       <AdminTable

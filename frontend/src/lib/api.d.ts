@@ -666,6 +666,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Feedback */
+        post: operations["submit_feedback_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Feedback */
+        get: operations["list_feedback_admin_feedback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/feedback/{feedback_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Review Feedback */
+        patch: operations["review_feedback_admin_feedback__feedback_id__patch"];
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1025,6 +1076,47 @@ export interface components {
          * @enum {string}
          */
         DocumentStatus: "queued" | "processing" | "ready" | "failed" | "deleted";
+        /** FeedbackItem */
+        FeedbackItem: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "product" | "bug" | "answer";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "reviewed" | "resolved";
+            /** Vote */
+            vote: ("up" | "down") | null;
+            /** Reason */
+            reason: ("wrong" | "incomplete" | "bad_source" | "too_slow" | "other") | null;
+            /** Comment */
+            comment: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** FeedbackPage */
+        FeedbackPage: {
+            /** Items */
+            items: components["schemas"]["FeedbackItem"][];
+            /** Total */
+            total: number;
+        };
+        /** FeedbackStatus */
+        FeedbackStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "reviewed" | "resolved";
+        };
         /** Grant */
         Grant: {
             /** Document Id */
@@ -1157,6 +1249,16 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** ProductFeedback */
+        ProductFeedback: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "product" | "bug";
+            /** Comment */
+            comment: string;
+        };
         /** ProposedChange */
         ProposedChange: {
             /**
@@ -1187,6 +1289,8 @@ export interface components {
         };
         /** RagResponse */
         RagResponse: {
+            /** Request Id */
+            request_id: string;
             /** Answer */
             answer: string;
             /** Passages */
@@ -1201,6 +1305,28 @@ export interface components {
             retrieval_ms: number;
             /** Generation Ms */
             generation_ms: number;
+        };
+        /** Rating */
+        Rating: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "answer";
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Vote
+             * @enum {string}
+             */
+            vote: "up" | "down";
+            /** Reason */
+            reason?: ("wrong" | "incomplete" | "bad_source" | "too_slow" | "other") | null;
+            /** Comment */
+            comment?: string | null;
         };
         /** Recipient */
         Recipient: {
@@ -2838,6 +2964,106 @@ export interface operations {
             };
         };
     };
+    submit_feedback_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rating"] | components["schemas"]["ProductFeedback"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_feedback_admin_feedback_get: {
+        parameters: {
+            query?: {
+                kind?: ("product" | "bug" | "answer") | null;
+                status?: ("new" | "reviewed" | "resolved") | null;
+                vote?: ("up" | "down") | null;
+                reason?: ("wrong" | "incomplete" | "bad_source" | "too_slow" | "other") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_feedback_admin_feedback__feedback_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedback_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackStatus"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_check_health_get: {
         parameters: {
             query?: never;
@@ -2854,7 +3080,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        [key: string]: string;
+                        [key: string]: unknown;
                     };
                 };
             };
