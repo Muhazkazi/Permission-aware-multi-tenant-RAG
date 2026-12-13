@@ -44,6 +44,7 @@ def local_runtime(*, store: VectorStore | None = None):
         db_url = "sqlite:///" + str(Path(tmp) / "demo.sqlite")
         env = {
             "APP_ENV": "test",
+            "MONITORING_ENABLED": "false",
             "DATABASE_URL": db_url,
             "JWT_SECRET_KEY": token_urlsafe(48),
             "JWT_ALGORITHM": "HS256",

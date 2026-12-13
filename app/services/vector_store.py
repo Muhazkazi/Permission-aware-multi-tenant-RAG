@@ -15,6 +15,7 @@ from app.core.principal import AuthenticatedPrincipal
 from app.db.models import Document, DocumentChunk, VectorIndex
 from app.db.models.document import DocumentStatus
 from app.services import minilm
+from app.services.document_service import ReadyDocument
 from app.services.embeddings import Embeddings, semantic_embeddings
 
 
@@ -215,7 +216,7 @@ class VectorStore:
     def search(
         self,
         principal: AuthenticatedPrincipal,
-        documents: list[Document],
+        documents: list[Document | ReadyDocument],
         query: list[float],
         limit: int,
     ):
@@ -223,7 +224,9 @@ class VectorStore:
         return self.dense(scope, query, limit) if scope else []
 
     def search_scope(
-        self, principal: AuthenticatedPrincipal, documents: list[Document]
+        self,
+        principal: AuthenticatedPrincipal,
+        documents: list[Document | ReadyDocument],
     ) -> m.Filter | None:
         documents = [
             doc
@@ -277,20 +280,32 @@ class VectorStore:
         drift_filter = m.Filter(
             should=[missing, m.Filter(must=[ready], must_not=[m.Filter(should=access)])]
         )
-        drift, _ = self.client.scroll(
-            self.collection,
-            scroll_filter=m.Filter(must=[*candidates, drift_filter]),
-            limit=1,
-            with_payload=False,
-            with_vectors=False,
-        )
-        if drift:
+        # Read identifiers only. A single stale ACL must not cause a write
+        # and both grant lookups for every visible document in the page.
+        repairs = set()
+        offset = None
+        while True:
+            drift, offset = self.client.scroll(
+                self.collection,
+                scroll_filter=m.Filter(must=[*candidates, drift_filter]),
+                offset=offset,
+                limit=64,
+                with_payload=["document_id"],
+                with_vectors=False,
+            )
+            repairs.update(point.payload["document_id"] for point in drift)
+            if offset is None:
+                break
+        if repairs:
             for doc in documents:
+                if doc.id not in repairs:
+                    continue
                 selector = document_filter(tenant, doc.id)
                 selector.must.append(drift_filter)
+                source = doc.for_repair() if isinstance(doc, ReadyDocument) else doc
                 self.client.set_payload(
                     self.collection,
-                    {**acl_payload(doc), "status": "ready"},
+                    {**acl_payload(source), "status": "ready"},
                     selector,
                     wait=True,
                 )

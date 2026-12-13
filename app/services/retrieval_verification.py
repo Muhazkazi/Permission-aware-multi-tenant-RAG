@@ -3,7 +3,7 @@
 from collections.abc import Callable
 
 from sqlalchemy import select, tuple_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.classification import Classification
 from app.db.models import (
@@ -83,17 +83,17 @@ def verify_hits(
             DocumentChunk.qdrant_point_id.in_([pid for pid, _ in ranked]),
         )
         .options(
-            selectinload(
+            joinedload(
                 Document.permissions.and_(DocumentPermission.role_id.in_(role_ids))
             ),
-            selectinload(
+            joinedload(
                 Document.user_permissions.and_(
                     DocumentUserPermission.user_id == user_id
                 )
             ),
         )
     )
-    candidates = {pid: (chunk_id, doc) for pid, chunk_id, doc in records}
+    candidates = {pid: (chunk_id, doc) for pid, chunk_id, doc in records.unique()}
     approved = []
     for pid, score in ranked:
         candidate = candidates.get(pid)

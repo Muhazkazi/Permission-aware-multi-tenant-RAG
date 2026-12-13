@@ -5,7 +5,7 @@ from pathlib import PureWindowsPath
 from time import monotonic
 from typing import Annotated, Literal
 from urllib.parse import unquote
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,6 +17,7 @@ from app.api.deps import get_current_tenant_principal
 from app.core.classification import Classification
 from app.core.config import Settings, get_settings
 from app.core.principal import AuthenticatedPrincipal
+from app.core.telemetry import request_id, stage
 from app.core.upload_events import correlation_id, upload_event
 from app.db.session import get_db_session
 from app.schemas.documents import DocumentResponse
@@ -30,7 +31,7 @@ class UploadRoute(APIRoute):
         handle = super().get_route_handler()
 
         async def traced(request: Request):
-            identifier = uuid4().hex
+            identifier = UUID(request_id()).hex
             token = correlation_id.set(identifier)
             try:
                 response = await handle(request)
@@ -125,7 +126,8 @@ async def upload_document(
             quota.abandon(cleanup, tid, operation, settings, untouched=untouched)
 
     try:
-        await run_in_threadpool(admit)
+        with stage("admission"):
+            await run_in_threadpool(admit)
     except Exception:
         upload_event("admission", "rejected")
         raise

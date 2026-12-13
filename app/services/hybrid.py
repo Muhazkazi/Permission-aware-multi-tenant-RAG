@@ -9,7 +9,7 @@ from app.core.principal import AuthenticatedPrincipal
 from app.db.models import Document, DocumentChunk
 from app.db.models.document import DocumentStatus
 from app.schemas.retrieval import SearchHit, SearchRequest
-from app.services.document_service import _document_access_condition
+from app.services.document_service import ReadyDocument, _document_access_condition
 from app.services.llm import terms
 from app.services.vector_store import VectorStore
 
@@ -18,7 +18,7 @@ def hybrid_candidates(
     db: Session,
     store: VectorStore,
     principal: AuthenticatedPrincipal,
-    documents: list[Document],
+    documents: list[ReadyDocument],
     vector: list[float],
     request: SearchRequest,
 ) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:

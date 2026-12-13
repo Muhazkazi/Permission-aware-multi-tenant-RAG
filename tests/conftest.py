@@ -26,6 +26,7 @@ from parser_worker.child import parse
 
 @pytest.fixture(autouse=True)
 def isolated_rate_limits(monkeypatch):
+    monkeypatch.setenv("MONITORING_ENABLED", "false")
     client = FakeRedis()
     monkeypatch.setattr(auth_limits, "backend", lambda: client)
     return client

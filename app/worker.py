@@ -5,6 +5,7 @@ import logging
 from time import monotonic, sleep
 
 from app.core.config import get_settings
+from app.core.telemetry import worker_heartbeat
 from app.db.session import get_session_factory
 from app.services.capacity import monitor
 from app.services.document_jobs import run_once
@@ -30,6 +31,8 @@ def main():
             try:
                 reclaim_expired(get_session_factory(), settings)
                 monitor(get_session_factory(), settings, previous)
+                if settings.monitoring_enabled:
+                    worker_heartbeat(settings)
             except Exception:
                 logging.error("upload_maintenance_failed")
                 if args.once:

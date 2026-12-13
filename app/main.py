@@ -1,5 +1,7 @@
 """FastAPI application entry point."""
 
+import logging
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -18,9 +20,12 @@ from app.api.routes.retrieval import router as retrieval_router
 from app.api.routes.upload import router as upload_router
 from app.core.config import get_settings
 from app.core.demo import COMPANIES, PRESETS
+from app.core.telemetry import RequestTelemetry
 from app.services import auth_limits
 from app.services.management import ManagementError
 
+# Access loggers include raw URLs and query strings. Use route templates only.
+logging.getLogger("uvicorn.access").disabled = True
 settings = get_settings()
 
 app = FastAPI(title=settings.app_name, version=settings.app_version)
@@ -78,6 +83,9 @@ async def auth_rate_limit(request: Request, call_next):
     ):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+app.add_middleware(RequestTelemetry)
 
 
 @app.exception_handler(ManagementError)

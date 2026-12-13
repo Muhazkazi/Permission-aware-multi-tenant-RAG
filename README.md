@@ -530,7 +530,8 @@ The worker indexes new uploads in the configured Qdrant collection.
 of up to 20 chunks, with score, text, IDs, index, document name and media type.
 Blank queries and extra body fields return 422. Query parameters cannot set identity.
 
-MySQL authorizes ready candidate documents on every request. Qdrant requires
+MySQL authorizes ready candidate documents on every request, in keyset
+pages of up to 2,048 IDs. Each Qdrant ranking request requires
 a ready payload, the tenant and an authorized document ID, plus a match on tenant visibility, confidential
 ownership or an explicit user or role grant. When an authorized document has access missing
 from its indexed ACL, the search refreshes its snapshot before ranking. A
@@ -540,7 +541,9 @@ Search repairs stale payloads when needed for an authorized reader.
 After vector search, both search and RAG open a new SQL transaction so changes
 committed during ranking are visible. An independent Python check uses current
 account status, memberships, readiness, document classification, ownership and read grants.
-Only verified tenant chunks are loaded as text, in vector rank order. Each
+Every page winner goes through this check, even below the global cutoff.
+Only verified tenant chunks are loaded as text. Dense search merges the
+verified results by score and returns the global top hits. Each
 discarded hit produces an ERROR security event correlated with the audit row
 by request ID. The audit records the validated query text, SHA-256 hash, outcome, returned chunk IDs
 and dropped count before results are released or passed to the model.
@@ -684,6 +687,14 @@ Change a document's classification with
 The command commits the tenant-scoped SQL update first and syncs all points
 for that tenant and document. If sync fails, retry the same command. A change
 to confidential applies to the next request even while sync is pending.
+
+## Monitoring and measured search latency
+
+See [Phase 11 operations and load results](docs/phase-11.md) for the
+private dashboard, email test, backup heartbeat, and repeatable MySQL and
+server Qdrant probes. With 50 clients and 100,000 chunks, retrieval p95
+fell from 12.10 s to 7.01 s on the test host. Both runs had zero forbidden
+results. The long tail still matters for capacity planning.
 
 ## Pre-deployment checks and capacity planning
 

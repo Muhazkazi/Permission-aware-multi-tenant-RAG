@@ -31,6 +31,15 @@ class Settings(BaseSettings):
     app_name: str = "Permission-Aware Multi-Tenant RAG API"
     app_env: str = "development"
     demo_mode: bool = False
+    monitoring_enabled: bool = False
+    search_concurrency: int = Field(10, ge=1, le=100)
+    alert_recipient: str = "operations@example.test"
+    alert_sender: str = "monitor@example.test"
+    backup_status_path: Path = Path("/run/backup/status.json")
+    backup_max_age_hours: int = Field(26, ge=1)
+    acl_max_age_seconds: int = Field(300, ge=1)
+    login_alert_threshold: int = Field(12, ge=1)
+    monitor_api_url: str = "http://api:8000"
     demo_password_key: SecretStr | None = None
     app_version: str = "0.1.0"
     upload_dir: Path = Path.home() / ".permission-aware-rag" / "uploads"

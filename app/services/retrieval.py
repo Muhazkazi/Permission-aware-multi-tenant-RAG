@@ -3,21 +3,23 @@
 import json
 import logging
 from hashlib import sha256
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core import telemetry
 from app.core.config import get_settings
 from app.core.principal import AuthenticatedPrincipal
 from app.db.models import RetrievalAuditLog, SecurityAlert
 from app.schemas.retrieval import SearchHit, SearchRequest
-from app.services.document_service import list_accessible_documents
+from app.services.document_service import search_page
 from app.services.embeddings import Embeddings
 from app.services.hybrid import fuse, hybrid_candidates
 from app.services.retrieval_verification import verify_hits
 from app.services.vector_store import VectorStore
 
 logger = logging.getLogger(__name__)
+PAGE_SIZE = 2048
 
 
 class RetrievalError(RuntimeError):
@@ -49,7 +51,7 @@ def retrieve(
     tenant_id, user_id = principal.tenant_id, principal.user.id
     roles = {role.id for role in principal.roles}
     drops = []
-    request_id = str(uuid4())
+    request_id = telemetry.request_id()
     details = {"action": action, "model": model, "dropped_count": 0}
     audit_fields = {
         "id": request_id,
@@ -98,47 +100,73 @@ def retrieve(
 
     stage = "search"
     try:
-        documents = list_accessible_documents(session, principal)
-        store = store.active(session)
-        encoder = store.encoder(encoder)
-        query = encoder.embed(request.query)
-        branches = None
-        if get_settings().hybrid_search:
-            branches = hybrid_candidates(
-                session, store, principal, documents, query, request
-            )
-            ranked = list(dict(pair for branch in branches for pair in branch).items())
-        else:
-            ranked = [
-                (str(point.id), point.score)
-                for point in store.search(principal, documents, query, request.top_k)
-            ]
+        with telemetry.stage("embedding"):
+            store = store.active(session)
+            encoder = store.encoder(encoder)
+            query = encoder.embed(request.query)
+        hybrid = get_settings().hybrid_search
+        dense, keyword = [], []
+        cursor = None
+        while True:
+            with telemetry.stage("scope"):
+                documents, cursor = search_page(session, principal, cursor, PAGE_SIZE)
+            if not documents:
+                break
+            with telemetry.stage("ranking"):
+                if hybrid:
+                    vectors, words = hybrid_candidates(
+                        session, store, principal, documents, query, request
+                    )
+                    dense.extend(vectors)
+                    keyword.extend(words)
+                else:
+                    dense.extend(
+                        (str(point.id), point.score)
+                        for point in store.search(
+                            principal, documents, query, request.top_k
+                        )
+                    )
+            if cursor is None:
+                break
+
+        # Keep all page winners for the independent check. Even a forged point
+        # below the global cutoff must trigger a drop and a durable alert.
+        ranked = list(dict(dense + keyword).items())
         stage = "verification"
         # End the read-only auth/allowlist snapshot, including on REPEATABLE READ.
-        session.rollback()
-        session.begin()
-        verified = verify_hits(session, tenant_id, user_id, roles, ranked, report_drop)
-        if branches is not None:
-            hits = fuse(
-                [[verified[pid] for pid, _ in b if pid in verified] for b in branches],
-                request.top_k,
+        with telemetry.stage("verification"):
+            session.rollback()
+            session.begin()
+            verified = verify_hits(
+                session, tenant_id, user_id, roles, ranked, report_drop
             )
-        else:
-            hits = list(verified.values())
+
+            def winners(branch, limit):
+                ordered = sorted(branch, key=lambda pair: pair[1], reverse=True)
+                return [verified[pid] for pid, _ in ordered if pid in verified][:limit]
+
+            if hybrid:
+                hits = fuse(
+                    [winners(branch, request.top_k * 2) for branch in (dense, keyword)],
+                    request.top_k,
+                )
+            else:
+                hits = winners(dense, request.top_k)
         stage = "audit"
-        details["documents"] = {
-            doc_id: [h.chunk_id for h in hits if h.document_id == doc_id]
-            for doc_id in {h.document_id for h in hits}
-        }
-        session.add(
-            RetrievalAuditLog(
-                **audit_fields,
-                outcome="success" if hits else "no_results",
-                retrieved_chunk_ids=[h.chunk_id for h in hits],
+        with telemetry.stage("audit"):
+            details["documents"] = {
+                doc_id: [h.chunk_id for h in hits if h.document_id == doc_id]
+                for doc_id in {h.document_id for h in hits}
+            }
+            session.add(
+                RetrievalAuditLog(
+                    **audit_fields,
+                    outcome="success" if hits else "no_results",
+                    retrieved_chunk_ids=[h.chunk_id for h in hits],
+                )
             )
-        )
-        persist_alerts()
-        session.commit()
+            persist_alerts()
+            session.commit()
         return request_id, hits
     except Exception as error:
         log_error("retrieval_failed", reason=stage, error_type=type(error).__name__)

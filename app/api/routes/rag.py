@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_tenant_principal, get_verified_claims
 from app.core.principal import AuthenticatedPrincipal
+from app.core.telemetry import failed, stage
 from app.core.tokens import AccessTokenClaims
 from app.db.session import get_db_session
 from app.schemas.rag import Citation, RagRequest, RagResponse
@@ -34,7 +35,8 @@ def query(
 ) -> RagResponse | StreamingResponse:
     """Accept application/x-ndjson for progress after audited retrieval."""
     start = perf_counter()
-    charge_query(session, principal.tenant_id)
+    with stage("admission"):
+        charge_query(session, principal.tenant_id)
     if isinstance(provider, HttpProvider) and not principal.tenant.allow_external_ai:
         provider = LocalProvider()
     try:
@@ -53,10 +55,12 @@ def query(
 
     def generate() -> RagResponse:
         try:
-            answer, used, passages = generate_answer(
-                session, claims, request_id, provider, request.query, hits
-            )
+            with stage("generation"):
+                answer, used, passages = generate_answer(
+                    session, claims, request_id, provider, request.query, hits
+                )
         except Exception:
+            failed()
             raise HTTPException(503, "Answer generation is unavailable.") from None
         end = perf_counter()
         return RagResponse(

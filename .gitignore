@@ -34,3 +34,5 @@ data/uploads/
 *.swp
 Thumbs.db
 Desktop.ini
+
+operations/

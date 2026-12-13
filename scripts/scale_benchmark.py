@@ -129,7 +129,7 @@ def measure(rt, headers, visible, samples):
     post = timed("full_request_ms", rt.api.post)
     with ExitStack() as patches:
         for module, name, label in (
-            (retrieval, "list_accessible_documents", "sql_allowlist_ms"),
+            (retrieval, "search_page", "sql_allowlist_ms"),
             (rt.store, "search", "filtered_search_ms"),
             (retrieval, "verify_hits", "second_check_ms"),
         ):

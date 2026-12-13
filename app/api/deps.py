@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.principal import AuthenticatedPrincipal
+from app.core.telemetry import stage
 from app.core.tokens import (
     AccessTokenClaims,
     TokenConfigurationError,
@@ -37,7 +38,8 @@ def get_verified_claims(
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise _unauthenticated()
     try:
-        return verify_access_token(credentials.credentials)
+        with stage("jwt"):
+            return verify_access_token(credentials.credentials)
     except (TokenConfigurationError, TokenValidationError):
         raise _unauthenticated() from None
 
@@ -51,7 +53,8 @@ def get_current_principal(
     if claims is None:
         raise _unauthenticated()
     try:
-        return resolve_authenticated_principal(session, claims)
+        with stage("identity"):
+            return resolve_authenticated_principal(session, claims)
     except PrincipalResolutionError:
         raise _unauthenticated() from None
 

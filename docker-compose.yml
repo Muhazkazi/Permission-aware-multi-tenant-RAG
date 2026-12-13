@@ -7,6 +7,8 @@ services:
     ports:
       - "${API_HOST_BIND:-0.0.0.0}:${API_HOST_PORT:-8000}:8000"
     environment: &app-environment
+      SEARCH_CONCURRENCY: ${SEARCH_CONCURRENCY:-10}
+      MONITORING_ENABLED: ${MONITORING_ENABLED:-true}
       APP_ENV: ${APP_ENV:-development}
       DEMO_MODE: ${DEMO_MODE:-false}
       DEMO_PASSWORD_KEY: ${DEMO_PASSWORD_KEY:-}
@@ -133,9 +135,40 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
 
+  monitor:
+    profiles: ["monitoring"]
+    build: *app-build
+    restart: unless-stopped
+    command: ["python", "-m", "scripts.monitor"]
+    environment:
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:?Set MYSQL_USER in .env}:${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}@mysql:3306/${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}?connect_timeout=3&read_timeout=5&write_timeout=3
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      ALERT_SENDER: ${ALERT_SENDER:-monitor@example.test}
+      ALERT_RECIPIENT: ${ALERT_RECIPIENT:-operations@example.test}
+      BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-26}
+      ACL_MAX_AGE_SECONDS: ${ACL_MAX_AGE_SECONDS:-300}
+      LOGIN_ALERT_THRESHOLD: ${LOGIN_ALERT_THRESHOLD:-12}
+      STORAGE_HEADROOM_BYTES: ${STORAGE_HEADROOM_BYTES:-268435456}
+      STORAGE_HEADROOM_INODES: ${STORAGE_HEADROOM_INODES:-1024}
+      QUOTA_OVERRIDES: '${QUOTA_OVERRIDES:-{}}'
+      TENANT_UPLOAD_SLOTS: ${TENANT_UPLOAD_SLOTS:-4}
+      TENANT_STORAGE_BYTES: ${TENANT_STORAGE_BYTES:-10737418240}
+      TENANT_DOCUMENT_LIMIT: ${TENANT_DOCUMENT_LIMIT:-10000}
+      TENANT_DAILY_UPLOADS: ${TENANT_DAILY_UPLOADS:-1000}
+      TENANT_DAILY_QUERIES: ${TENANT_DAILY_QUERIES:-100000}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./operations/reports:/reports
+      - ./operations/backup:/run/backup:ro
+
   mailpit:
     image: axllent/mailpit:v1.27
-    profiles: ["mail"]
+    profiles: ["mail", "monitoring"]
     ports:
       - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"

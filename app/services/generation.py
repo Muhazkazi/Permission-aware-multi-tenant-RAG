@@ -7,9 +7,10 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.tokens import AccessTokenClaims
-from app.db.models import AIUsage, Tenant
+from app.db.models import AIUsage, Document, Tenant
+from app.db.models.document import DocumentStatus
 from app.services.auth_service import resolve_authenticated_principal
-from app.services.document_service import list_accessible_documents
+from app.services.document_service import _document_access_condition
 from app.services.llm import HttpProvider, Usage, grounded_answer
 
 
@@ -33,8 +34,18 @@ def permitted_attempt(db: Session, claims: AccessTokenClaims, hits):
             raise PermissionError
         db.expire_all()
         caller = resolve_authenticated_principal(db, claims)
-        current = {doc.id for doc in list_accessible_documents(db, caller)}
-        if any(h.document_id not in current for h in hits):
+        submitted = {h.document_id for h in hits}
+        current = set(
+            db.scalars(
+                select(Document.id).where(
+                    Document.tenant_id == caller.tenant_id,
+                    Document.status == DocumentStatus.READY,
+                    Document.id.in_(submitted),
+                    _document_access_condition(caller),
+                )
+            )
+        )
+        if current != submitted:
             raise PermissionError
         yield
 

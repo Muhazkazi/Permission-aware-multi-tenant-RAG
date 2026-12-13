@@ -1,8 +1,10 @@
 """Tenant-scoped document metadata and access helpers."""
 
+import json
+from dataclasses import dataclass
 from uuid import uuid4
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -56,6 +58,54 @@ def create_document_metadata(
     session.flush()
     session.refresh(document)
     return document
+
+
+@dataclass(frozen=True, slots=True)
+class ReadyDocument:
+    """An ID authorized by the current SQL snapshot. Load ACLs only for repair."""
+
+    id: str
+    tenant_id: str
+    session: Session
+    status = DocumentStatus.READY
+
+    def for_repair(self) -> Document:
+        return self.session.scalars(
+            select(Document).filter_by(
+                id=self.id, tenant_id=self.tenant_id, status=self.status
+            )
+        ).one()
+
+
+def search_page(
+    session: Session, principal: AuthenticatedPrincipal, after: str | None, limit: int
+) -> tuple[list[ReadyDocument], str | None]:
+    _validate_principal_scope(principal)
+    tid = principal.tenant_id
+    stmt = select(Document.id).where(
+        Document.tenant_id == tid,
+        Document.status == DocumentStatus.READY,
+        _document_access_condition(principal),
+    )
+    if after is not None:
+        # Avoid a storage-key index scan plus a filesort on each continuation.
+        stmt = stmt.where(Document.id > after).with_hint(
+            Document, "FORCE INDEX (uq_documents_tenant_id_id)", "mysql"
+        )
+    stmt = stmt.order_by(Document.id).limit(limit)
+    if session.get_bind().dialect.name == "mysql":
+        # One bounded JSON value saves thousands of PyMySQL row decodes.
+        # Compute the cursor in the database's collation, independent of JSON order.
+        page = stmt.subquery()
+        data, last = session.execute(
+            select(func.json_arrayagg(page.c.id), func.max(page.c.id))
+        ).one()
+        ids = json.loads(data) if data else []
+    else:
+        ids = session.scalars(stmt).all()
+        last = ids[-1] if ids else None
+    cursor = last if len(ids) == limit else None
+    return [ReadyDocument(i, tid, session) for i in ids], cursor
 
 
 def list_accessible_documents(
@@ -203,11 +253,12 @@ def _document_access_condition(principal: AuthenticatedPrincipal):
     """Evaluate classification and additive grants inside the caller's tenant."""
 
     visibility = or_(
-        exists().where(
-            DocumentUserPermission.tenant_id == principal.tenant_id,
-            DocumentUserPermission.document_id == Document.id,
-            DocumentUserPermission.user_id == principal.user.id,
-            DocumentUserPermission.permission == "read",
+        Document.id.in_(
+            select(DocumentUserPermission.document_id).where(
+                DocumentUserPermission.tenant_id == principal.tenant_id,
+                DocumentUserPermission.user_id == principal.user.id,
+                DocumentUserPermission.permission == "read",
+            )
         ),
         Document.classification == Classification.PUBLIC,
         and_(
@@ -221,11 +272,12 @@ def _document_access_condition(principal: AuthenticatedPrincipal):
     if not role_ids:
         return visibility
 
-    role_permission_exists = exists().where(
-        DocumentPermission.tenant_id == principal.tenant_id,
-        DocumentPermission.document_id == Document.id,
-        DocumentPermission.role_id.in_(role_ids),
-        DocumentPermission.permission == "read",
+    role_permission_exists = Document.id.in_(
+        select(DocumentPermission.document_id).where(
+            DocumentPermission.tenant_id == principal.tenant_id,
+            DocumentPermission.role_id.in_(role_ids),
+            DocumentPermission.permission == "read",
+        )
     )
     return or_(
         visibility,
