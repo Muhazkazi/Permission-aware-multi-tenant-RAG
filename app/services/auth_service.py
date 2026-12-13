@@ -101,6 +101,7 @@ def resolve_authenticated_principal(
         user, tenant = user_and_tenant
         if (
             not user.is_active
+            or user.id != claims.subject
             or user.tenant_id != tenant.id
             or tenant.id != claims.tenant_id
         ):
@@ -133,5 +134,11 @@ def resolve_authenticated_principal(
         raise PrincipalResolutionError("Unable to resolve authenticated principal.")
 
     return AuthenticatedPrincipal(
-        user=user, tenant=tenant, roles=roles, session_id=claims.session_id
+        user=user,
+        tenant=tenant,
+        roles=tuple(role for role in roles if role.id in claims.role_ids),
+        unsigned_admin=any(
+            role.name == "admin" and role.id not in claims.role_ids for role in roles
+        ),
+        session_id=claims.session_id,
     )

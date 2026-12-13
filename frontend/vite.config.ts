@@ -36,7 +36,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
     proxy: {
       "^/auth/(?!password-reset(?:$|[?]))": api,
       "^/rag/query$": api,
-      "^/(admin/)?documents/.+": api,
+      "^/(admin|audit|documents)/.+": api,
     },
   };
   return {

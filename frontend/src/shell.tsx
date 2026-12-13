@@ -1,8 +1,14 @@
-import { useState } from "react";
+import { lazy, useState } from "react";
 import { Navigate, NavLink, useMatch, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Building2,
+  LayoutDashboard,
+  Users,
+  ShieldCheck,
+  FileClock,
+  History,
+  KeyRound,
   Files,
   MonitorOff,
   ChevronDown,
@@ -18,25 +24,44 @@ import { Logo, Masthead, PageHeader, ThemeButton } from "./components/layout";
 import { Ask } from "./ask";
 import { Documents } from "./documents";
 
-function Navigation() {
+const Admin = lazy(() => import("./admin"));
+const adminLinks = [
+  ["overview", "Overview", LayoutDashboard],
+  ["people", "People", Users],
+  ["roles", "Roles", KeyRound],
+  ["document-activity", "Document activity", FileClock],
+  ["admin-activity", "Admin activity", History],
+  ["security", "Security", ShieldCheck],
+] as const;
+
+function Navigation({ admin }: { admin: boolean }) {
+  function link([to, name, Icon]: readonly [string, string, typeof Files]) {
+    return (
+      <NavLink
+        key={to}
+        to={to}
+        end
+        className="flex items-center gap-3 px-3 py-3 rounded-md text-muted hover:no-underline hover:bg-bg aria-[current=page]:bg-primary/5 aria-[current=page]:text-primary"
+        onClick={(event) => event.currentTarget.closest("dialog")?.close()}
+      >
+        <Icon /> {name}
+      </NavLink>
+    );
+  }
   return (
     <nav aria-label="Workspace">
-      {(
-        [
-          ["/", "Ask", MessageSquareText],
-          ["/documents", "Documents", Files],
-        ] as const
-      ).map(([to, name, Icon]) => (
-        <NavLink
-          key={to}
-          to={to}
-          end
-          className="flex items-center gap-3 px-3 py-3 rounded-md text-muted hover:no-underline hover:bg-bg aria-[current=page]:bg-primary/5 aria-[current=page]:text-primary"
-          onClick={(event) => event.currentTarget.closest("dialog")?.close()}
-        >
-          <Icon /> {name}
-        </NavLink>
-      ))}
+      {link(["/", "Ask", MessageSquareText])}
+      {link(["/documents", "Documents", Files])}
+      {admin && (
+        <>
+          <div className="mx-3 mb-2 mt-6 border-t pt-5 text-xs text-muted font-medium">
+            Administration
+          </div>
+          {adminLinks.map(([path, name, Icon]) =>
+            link(["/administration/" + path, name, Icon]),
+          )}
+        </>
+      )}
     </nav>
   );
 }
@@ -94,19 +119,22 @@ function Workspace({
   end: (all: boolean) => void;
 }) {
   const documents = useMatch("/documents");
+  const page = useMatch("/administration/:page")?.params.page;
+  const admin = user.roles.includes("admin");
+  if (page && !admin) return <Navigate replace to="/no-access" />;
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="bg-surface border-r hidden md:block p-4">
         <div className="px-2 mb-8">
           <Logo />
         </div>
-        <Navigation />
+        <Navigation admin={admin} />
       </aside>
       <div>
         <header className="flex items-center gap-2 border-b bg-surface h-16 px-3 md:px-8">
           <div className="md:hidden">
             <Drawer icon title="Navigation" trigger={<Menu />}>
-              <Navigation />
+              <Navigation admin={admin} />
             </Drawer>
           </div>
           <Building2 className="hidden md:block text-muted" />
@@ -116,7 +144,15 @@ function Workspace({
           <ThemeButton />
           <AccountMenu email={user.email} end={end} />
         </header>
-        <main className="region">{documents ? <Documents /> : <Ask />}</main>
+        <main className="region">
+          {page ? (
+            <Admin key={page} page={page} user={user} />
+          ) : documents ? (
+            <Documents />
+          ) : (
+            <Ask />
+          )}
+        </main>
       </div>
     </div>
   );

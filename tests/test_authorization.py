@@ -72,6 +72,7 @@ def _claims() -> AccessTokenClaims:
         tenant_id="tenant-1",
         token_id="token-1",
         session_id="family-1",
+        role_ids=frozenset({"role-1"}),
         issued_at=now,
         expires_at=now + timedelta(minutes=15),
     )
@@ -96,7 +97,7 @@ def _tenant() -> Tenant:
 
 
 def test_principal_resolves_current_roles_from_database_memberships() -> None:
-    """Roles come from the database result, never from token or request data."""
+    """Signed membership IDs resolve to current SQL roles."""
 
     role = Role(id="role-1", tenant_id="tenant-1", name="reader")
     session = _SessionDouble((_user(), _tenant()), [role])

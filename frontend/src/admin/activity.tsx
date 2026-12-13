@@ -1,0 +1,519 @@
+import { useState } from "react";
+import { Download, ShieldCheck, TriangleAlert } from "lucide-react";
+import { PageHeader } from "../components/layout";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  Pagination,
+  Select,
+  Toast,
+} from "../components/ui";
+import { ApiError, downloadReport, type Schema } from "../lib/session";
+import {
+  AdminTable,
+  Results,
+  size,
+  Stepper,
+  useAction,
+  useDirectory,
+  useReport,
+} from "./shared";
+
+function Time({ value }: { value: string }) {
+  const date = new Date(value + "Z");
+  return (
+    <time
+      dateTime={date.toISOString()}
+      className="tabular-nums whitespace-nowrap"
+    >
+      {date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      })}
+      <span className="text-muted ml-2">
+        {date.toISOString().slice(11, 19)}
+      </span>
+    </time>
+  );
+}
+
+function Range({
+  days,
+  change,
+  custom,
+}: {
+  days: string;
+  change: (v: string) => void;
+  custom?: boolean;
+}) {
+  return (
+    <Select
+      aria-label="Date range"
+      className="sm:w-44"
+      value={days}
+      onChange={(e) => change(e.target.value)}
+    >
+      {[7, 30, 90].map((d) => (
+        <option key={d} value={d}>
+          Last {d} days
+        </option>
+      ))}
+      {custom && <option value="custom">Custom range</option>}
+    </Select>
+  );
+}
+
+export function DocumentActivity() {
+  const docs = useDirectory<Schema["AdminDocument"]>("/admin/documents");
+  const names = new Set<string>();
+  const duplicateNames = new Set<string>();
+  for (const item of docs.data ?? []) {
+    if (names.has(item.name)) duplicateNames.add(item.name);
+    names.add(item.name);
+  }
+  const [doc, setDoc] = useState("");
+  const [days, setDays] = useState("30");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [page, setPage] = useState(0);
+  const [download, setDownload] = useState<
+    "busy" | "failed" | "large" | "ok"
+  >();
+  const custom = days === "custom";
+  const valid = !!doc && (!custom || (!!start && !!end && start <= end));
+  const period = custom ? `start=${start}&end=${end}` : "days=" + days;
+  const query = useReport<Schema["AuditEntry"][]>(
+    `/audit/documents/${doc}?${period}&limit=${size + 1}&offset=${page * size}`,
+    valid,
+  );
+  function reset() {
+    setPage(0);
+    setDownload(undefined);
+  }
+  async function save() {
+    setDownload("busy");
+    try {
+      const blob = await downloadReport(
+        `/audit/documents/${doc}/export.csv?${period}`,
+      );
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "document-activity.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      setDownload("ok");
+    } catch (e) {
+      setDownload(
+        e instanceof ApiError && e.status === 413 ? "large" : "failed",
+      );
+    }
+  }
+  return (
+    <>
+      <PageHeader
+        title="Document activity"
+        description="See who retrieved a document and the question they asked."
+        action={
+          <Button
+            variant="outline"
+            disabled={
+              !valid ||
+              !query.data?.length ||
+              query.isError ||
+              download === "busy"
+            }
+            onClick={save}
+          >
+            <Download />
+            {download === "busy" ? "Preparing…" : "Export CSV"}
+          </Button>
+        }
+      />
+      <Results query={docs}>
+        {(items) =>
+          !items.length ? (
+            <EmptyState title="No documents yet">
+              Upload a document to start tracking retrievals.
+            </EmptyState>
+          ) : (
+            <div className="stack">
+              <fieldset
+                disabled={download === "busy"}
+                className="flex flex-col sm:flex-row gap-3 min-w-0"
+              >
+                <Select
+                  aria-label="Document"
+                  className="max-w-lg"
+                  value={doc}
+                  onChange={(e) => {
+                    setDoc(e.target.value);
+                    reset();
+                  }}
+                >
+                  <option value="">Choose a document</option>
+                  {items.map((d) => (
+                    <option key={d.document_id} value={d.document_id}>
+                      {d.name}
+                      {duplicateNames.has(d.name)
+                        ? " · " + d.document_id.slice(0, 8)
+                        : ""}
+                    </option>
+                  ))}
+                </Select>
+                <Range
+                  custom
+                  days={days}
+                  change={(v) => {
+                    setDays(v);
+                    reset();
+                  }}
+                />
+              </fieldset>
+              {custom && (
+                <div className="grid sm:grid-cols-2 gap-3 max-w-lg">
+                  <Field
+                    type="date"
+                    disabled={download === "busy"}
+                    label="From (UTC)"
+                    value={start}
+                    max={end || undefined}
+                    onChange={(e) => {
+                      setStart(e.target.value);
+                      reset();
+                    }}
+                  />
+                  <Field
+                    type="date"
+                    disabled={download === "busy"}
+                    label="Through (UTC)"
+                    value={end}
+                    min={start || undefined}
+                    onChange={(e) => {
+                      setEnd(e.target.value);
+                      reset();
+                    }}
+                    error={
+                      end && end < start
+                        ? "Choose an end date on or after the start date."
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+              {download === "ok" && (
+                <Toast onClose={() => setDownload(undefined)}>
+                  CSV downloaded
+                </Toast>
+              )}
+              {download === "failed" && (
+                <ErrorState
+                  message="We couldn’t export this report."
+                  retry={save}
+                />
+              )}
+              {download === "large" && (
+                <p role="alert" className="text-danger">
+                  Choose a shorter date range to export this report.
+                </p>
+              )}
+              {!valid ? (
+                <div className="rounded-card border bg-surface p-6">
+                  <EmptyState
+                    title={doc ? "Choose both dates" : "Select a document"}
+                  >
+                    <span className="text-muted">
+                      {doc
+                        ? "The start and end dates are included in the report."
+                        : "Only retrievals for the selected document will appear here."}
+                    </span>
+                  </EmptyState>
+                </div>
+              ) : (
+                <Results query={query}>
+                  {(rows) => (
+                    <>
+                      <AdminTable
+                        head={[
+                          "Time (UTC)",
+                          "Person",
+                          "Action",
+                          "Outcome",
+                          "Query",
+                        ]}
+                        rows={rows.slice(0, size).map((r) => ({
+                          id: r.request_id,
+                          cells: [
+                            <Time value={r.timestamp} />,
+                            r.person,
+                            actionName(r.action),
+                            <span
+                              className={
+                                r.outcome === "success"
+                                  ? "text-success"
+                                  : "text-muted"
+                              }
+                            >
+                              {actionName(r.outcome)}
+                            </span>,
+                            r.query_text ? (
+                              <details className="max-w-sm">
+                                <summary className="cursor-pointer text-primary font-medium py-1">
+                                  View query
+                                </summary>
+                                <p className="mt-2 border-l-2 border-primary pl-3 text-ink whitespace-pre-wrap">
+                                  {r.query_text}
+                                </p>
+                              </details>
+                            ) : (
+                              "Unavailable"
+                            ),
+                          ],
+                        }))}
+                        empty="No retrievals in this period"
+                        help="Try a longer date range or choose another document."
+                      />
+                      <Stepper
+                        page={page}
+                        setPage={setPage}
+                        next={rows.length > size}
+                      />
+                    </>
+                  )}
+                </Results>
+              )}
+            </div>
+          )
+        }
+      </Results>
+    </>
+  );
+}
+
+function actionName(code: string) {
+  const labels: Record<string, string> = {
+    "login.success": "Signed in",
+    "session.refresh": "Refreshed session",
+    "session.logout": "Signed out",
+    "user.list": "Viewed people",
+    "role.list": "Viewed roles",
+    "role.view": "Viewed role details",
+    "role.create": "Created role",
+    "role.rename": "Renamed role",
+    "role.delete": "Deleted role",
+    "document.list": "Viewed documents",
+    "membership.assign": "Assigned role",
+    "membership.remove": "Removed role",
+    "user.deactivate": "Deactivated account",
+    "user.reactivate": "Reactivated account",
+    "invitation.issue": "Sent invitation",
+    "invitation.accept": "Accepted invitation",
+    "rag.query": "Ask",
+    "retrieval.search": "Search",
+    "login.denied": "Failed sign-in",
+    "login.factor_denied": "Failed second factor",
+    "company.admin_mfa.required": "Required admin two-factor authentication",
+    "company.admin_mfa.optional": "Made admin two-factor optional",
+    "audit.document_export": "Exported document activity",
+  };
+  const phrase = code.replace(/[._]/g, " ");
+  return labels[code] ?? phrase.charAt(0).toUpperCase() + phrase.slice(1);
+}
+
+export function ActivityList({
+  items,
+}: {
+  items: Schema["ManagementEvent"][];
+}) {
+  return (
+    <AdminTable
+      head={["Time (UTC)", "Person", "Action", "Target ID"]}
+      empty="No matching activity"
+      help="Change the action or date range to see other events."
+      rows={items.map((r) => ({
+        id: r.id,
+        cells: [
+          <Time value={r.created_at} />,
+          r.actor,
+          actionName(r.action),
+          <>
+            <span className="font-mono text-xs text-muted">{r.target}</span>
+            {r.self_grant_reason && <p>{r.self_grant_reason}</p>}
+          </>,
+        ],
+      }))}
+    />
+  );
+}
+
+export function AdminActivity() {
+  const [days, setDays] = useState("30");
+  const [page, setPage] = useState(1);
+  const [action, setAction] = useState("");
+  const query = useReport<Schema["ActivityPage"]>(
+    `/admin/activity?days=${days}&limit=${size}&offset=${(page - 1) * size}&action=${encodeURIComponent(action)}`,
+  );
+  return (
+    <>
+      <PageHeader
+        title="Admin activity"
+        description="Review account, permission and security events in your company."
+      />
+      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+        <Select
+          aria-label="Filter by action"
+          className="sm:max-w-xs"
+          value={action}
+          onChange={(e) => {
+            setAction(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">All actions</option>
+          {(query.data?.actions ?? (action ? [action] : [])).map((a) => (
+            <option key={a} value={a}>
+              {actionName(a)}
+            </option>
+          ))}
+        </Select>
+        <Range
+          days={days}
+          change={(v) => {
+            setDays(v);
+            setPage(1);
+          }}
+        />
+      </div>
+      <Results query={query}>
+        {(data) => (
+          <div className="stack">
+            <ActivityList items={data.items} />
+            {data.total > size && (
+              <Pagination
+                page={page}
+                pages={Math.ceil(data.total / size)}
+                onChange={setPage}
+              />
+            )}
+          </div>
+        )}
+      </Results>
+    </>
+  );
+}
+
+export function Security() {
+  const [kind, setKind] = useState("all");
+  const [page, setPage] = useState(1);
+  const query = useReport<Schema["SecurityPage"]>(
+    `/admin/security?kind=${kind}&limit=${size}&offset=${(page - 1) * size}`,
+  );
+  const { open, feedback } = useAction();
+  return (
+    <>
+      <PageHeader
+        title="Security"
+        description="Manage admin sign-in requirements and investigate security alerts."
+      />
+      <Results query={query}>
+        {(data) => {
+          const required = data.require_admin_mfa;
+          return (
+            <div className="stack">
+              <section className="flex items-center gap-4 flex-wrap bg-surface border rounded-card p-5">
+                <ShieldCheck className="text-primary size-6" />
+                <div className="mr-auto">
+                  <h3>Two-factor authentication</h3>
+                  <p className="text-muted mt-1">
+                    {required ? "Required" : "Optional"} for all administrators
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  onClick={() =>
+                    open({
+                      title: required
+                        ? "Make two-factor optional?"
+                        : "Require two-factor authentication?",
+                      description: required
+                        ? "Admins can sign in with just a password if they haven’t enrolled. Existing enrollments stay active."
+                        : "This signs out every admin who signed in without a second factor, including you if you used only a password. Choose “Use two-factor authentication” at sign-in to enroll.",
+                      method: "PATCH",
+                      path: "/admin/security",
+                      body: { require_admin_mfa: !required },
+                      danger: required,
+                      label: required ? "Make optional" : "Require for admins",
+                      success: "Sign-in policy updated",
+                    })
+                  }
+                >
+                  {required ? "Make optional" : "Require for admins"}
+                </Button>
+              </section>
+              <div className="flex items-center justify-between flex-wrap gap-3 mt-3">
+                <h2>
+                  Alerts{" "}
+                  <span className="text-muted text-sm font-normal ml-2">
+                    Last 30 days
+                  </span>
+                </h2>
+                <Select
+                  aria-label="Filter alerts"
+                  className="sm:w-52"
+                  value={kind}
+                  onChange={(e) => {
+                    setKind(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="all">All alerts</option>
+                  <option value="login">Failed sign-ins</option>
+                  <option value="drop">Dropped results</option>
+                </Select>
+              </div>
+              <AdminTable
+                head={["Time (UTC)", "Alert", "Person", "Details"]}
+                rows={data.items.map((r) => ({
+                  id: r.id,
+                  cells: [
+                    <Time value={r.created_at} />,
+                    <span className="flex gap-2 items-center text-warning">
+                      <TriangleAlert />
+                      {r.request_id ? "Dropped result" : actionName(r.reason)}
+                    </span>,
+                    r.person ?? "Unverified",
+                    r.request_id ? (
+                      <>
+                        {actionName(r.reason)}
+                        <p className="text-xs text-muted mt-1">
+                          Request{" "}
+                          <span className="font-mono">{r.request_id}</span>
+                        </p>
+                      </>
+                    ) : (
+                      "Sign-in blocked"
+                    ),
+                  ],
+                }))}
+                empty="No alerts in this period"
+                help="Failed sign-ins and dropped results appear here when detected."
+              />
+              {data.total > size && (
+                <Pagination
+                  page={page}
+                  pages={Math.ceil(data.total / size)}
+                  onChange={setPage}
+                />
+              )}
+            </div>
+          );
+        }}
+      </Results>
+      {feedback}
+    </>
+  );
+}

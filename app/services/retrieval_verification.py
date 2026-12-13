@@ -48,6 +48,7 @@ def verify_hits(
     session: Session,
     tenant_id: str,
     user_id: str,
+    signed_roles: set[str],
     ranked: list[tuple[str, float]],
     report_drop: Callable[[str, str, str | None], None],
 ) -> list[SearchHit]:
@@ -65,7 +66,7 @@ def verify_hits(
         )
         is True
     )
-    role_ids = set(
+    role_ids = signed_roles.intersection(
         session.scalars(
             select(Role.id)
             .select_from(UserRole)

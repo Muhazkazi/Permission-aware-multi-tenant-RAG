@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.api.routes.administration import router as administration_router
 from app.api.routes.audit import router as audit_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.browser_sessions import router as sessions_router
@@ -30,6 +31,7 @@ app.include_router(upload_router)
 app.include_router(documents_router)
 app.include_router(document_management_router)
 app.include_router(management_router)
+app.include_router(administration_router)
 app.include_router(invites)
 
 
@@ -64,7 +66,7 @@ async def auth_rate_limit(request: Request, call_next):
                 {"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers
             )
     response = await call_next(request)
-    if request.url.path.startswith("/auth/"):
+    if request.url.path.startswith(("/auth/", "/admin/", "/audit/")):
         response.headers["Cache-Control"] = "no-store"
     return response
 

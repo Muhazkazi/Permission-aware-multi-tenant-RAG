@@ -20,10 +20,11 @@ from app.db.session import create_session_factory
 from app.integrations.mail import get_mailer
 from app.main import app
 from app.services import management
+from app.services.auth_sessions import new_family
 from app.services.document_acl import AclSyncPending, change_read_grant
 from scripts import company
 from tests.test_rag_and_audit import role_for
-from tests.test_retrieval import actor, search, upload
+from tests.test_retrieval import actor, fresh_bearer, search, upload
 from tests.test_retrieval import authorized as authorized
 
 
@@ -37,7 +38,10 @@ def mail(monkeypatch):
 @pytest.fixture
 def admin(authorized, sessions):
     uid = authorized.get("/auth/me").json()["user_id"]
-    return uid, role_for(sessions, uid, "admin")
+    rid = role_for(sessions, uid, "admin")
+    assert authorized.get("/admin/users").status_code == 403
+    authorized.headers["Authorization"] = fresh_bearer(sessions, uid)
+    return uid, rid
 
 
 # Exercise every administrative route through the real authentication dependency.
@@ -74,6 +78,7 @@ def test_admin_route_authority(method, path, body, authorized, sessions, admin, 
     client.headers["Authorization"] = other_token
     assert request().status_code == 403
     other_rid = role_for(sessions, other_uid, "admin")
+    client.headers["Authorization"] = fresh_bearer(sessions, other_uid)
     if "{" in path:
         assert request().status_code == 404
     elif method == "GET":
@@ -312,6 +317,9 @@ def test_role_revocation_and_stale_vector_cleanup(
 
     change(True)
     client.headers["Authorization"] = bearer
+    assert search(client) == []
+    bearer = fresh_bearer(sessions, member_id)
+    client.headers["Authorization"] = bearer
     assert [hit["document_id"] for hit in search(client)] == [doc]
     client.headers["Authorization"] = owner
     assert client.delete(membership).status_code == 204
@@ -351,12 +359,16 @@ def exercise_last_admin_race(sessions):
         db.flush()
         tid, rid = tenant.id, role.id
         ids = [u.id for u in users]
+        session_ids = [new_family(db, u, verified=False)[0].id for u in users]
     ready = Barrier(2)
 
     def remove(i):
         with sessions() as db:
             p = AuthenticatedPrincipal(
-                db.get(User, ids[i]), db.get(Tenant, tid), (db.get(Role, rid),)
+                db.get(User, ids[i]),
+                db.get(Tenant, tid),
+                (db.get(Role, rid),),
+                session_ids[i],
             )
             ready.wait(timeout=15)
             try:

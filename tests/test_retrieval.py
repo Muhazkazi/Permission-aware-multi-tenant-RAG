@@ -60,6 +60,18 @@ def actor(sessions, tenant_id=None):
         )
 
 
+def fresh_bearer(sessions, uid):
+    """Issue a new signed test session after changes to role membership."""
+    with sessions.begin() as db:
+        user = db.get_one(User, uid)
+        return "Bearer " + create_access_token(
+            user_id=uid,
+            tenant_id=user.tenant_id,
+            role_ids=tuple(m.role_id for m in user.user_roles),
+            session_id=new_family(db, user, verified=False)[0].id,
+        )
+
+
 def search(client):
     response = client.post("/retrieval/search", json={"query": "search phrase"})
     assert response.status_code == 200, response.text
@@ -195,6 +207,8 @@ def test_current_role_grant_and_revocation(
         session.add_all(
             [UserRole(user=session.get_one(User, user_id), role=role), grant]
         )
+    assert search(client) == []
+    client.headers["Authorization"] = fresh_bearer(sessions, user_id)
     assert search(client)[0]["document_id"] == doc_id
     points, _ = vector_store.client.scroll(vector_store.collection)
     payload = points[0].payload

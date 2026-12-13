@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 
 from app.core.principal import AuthenticatedPrincipal
-from app.db.models import RetrievalAuditLog
+from app.db.models import RetrievalAuditLog, SecurityAlert
 from app.schemas.retrieval import SearchHit, SearchRequest
 from app.services.document_service import list_accessible_documents
 from app.services.embeddings import Embeddings
@@ -45,6 +45,8 @@ def retrieve(
 ) -> list[SearchHit]:
     # Keep only scalar identity across rollback, which expires ORM instances.
     tenant_id, user_id = principal.tenant_id, principal.user.id
+    roles = {role.id for role in principal.roles}
+    drops = []
     request_id = str(uuid4())
     details = {"action": action, "model": model, "dropped_count": 0}
     audit_fields = {
@@ -70,12 +72,26 @@ def retrieve(
         )
 
     def report_drop(reason: str, point_id: str, chunk_id: str | None) -> None:
+        drops.append((reason, _log_point_id(point_id), chunk_id))
         details["dropped_count"] += 1
         log_error(
             "retrieval_hit_dropped",
             reason=reason,
             point_id=_log_point_id(point_id),
             chunk_id=chunk_id,
+        )
+
+    def persist_alerts():
+        session.add_all(
+            SecurityAlert(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                request_id=request_id,
+                reason=reason,
+                point_id=point_id,
+                chunk_id=chunk_id,
+            )
+            for reason, point_id, chunk_id in drops
         )
 
     stage = "search"
@@ -91,7 +107,7 @@ def retrieve(
         # End the read-only auth/allowlist snapshot, including on REPEATABLE READ.
         session.rollback()
         session.begin()
-        hits = verify_hits(session, tenant_id, user_id, ranked, report_drop)
+        hits = verify_hits(session, tenant_id, user_id, roles, ranked, report_drop)
         stage = "audit"
         details["documents"] = {
             doc_id: [h.chunk_id for h in hits if h.document_id == doc_id]
@@ -104,6 +120,7 @@ def retrieve(
                 retrieved_chunk_ids=[h.chunk_id for h in hits],
             )
         )
+        persist_alerts()
         session.commit()
         return hits
     except Exception as error:
@@ -116,6 +133,7 @@ def retrieve(
                     **audit_fields, outcome="error", retrieved_chunk_ids=[]
                 )
             )
+            persist_alerts()
             session.commit()
         except Exception as audit_error:
             log_error(

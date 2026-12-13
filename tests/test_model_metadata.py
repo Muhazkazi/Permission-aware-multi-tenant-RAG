@@ -91,6 +91,7 @@ def test_all_application_models_are_registered_with_metadata() -> None:
 
     assert set(Base.metadata.tables) == {
         "admin_audit_logs",
+        "security_alerts",
         "login_sessions",
         "refresh_credentials",
         "invitations",

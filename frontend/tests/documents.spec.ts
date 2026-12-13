@@ -214,7 +214,7 @@ test("Documents gallery, upload, sharing, revoke then ask again and admin metada
   ).toBeVisible();
   await button(page, "Change classification").click();
   await expect(
-    dialog(page).getByText("Internal", { exact: true }),
+    dialog(page).locator("dd").getByText("Internal", { exact: true }),
   ).toBeVisible();
   await button(page, "Delete document").click();
   await expect(

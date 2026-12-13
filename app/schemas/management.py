@@ -54,6 +54,15 @@ class RoleView(BaseModel):
     name: str
 
 
+class RoleSummary(RoleView):
+    members: int
+    grants: int
+
+
+class MfaPolicy(Input):
+    require_admin_mfa: bool = Field(strict=True)
+
+
 class UserView(BaseModel):
     id: str
     email: str

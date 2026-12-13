@@ -4,9 +4,7 @@ import argparse
 import getpass
 
 from pydantic import ValidationError
-from sqlalchemy import update
 
-from app.db.models import LoginSession
 from app.db.session import get_session_factory
 from app.integrations.mail import get_mailer
 from app.schemas.management import CompanyInput, InviteInput
@@ -17,6 +15,7 @@ from app.services.management import (
     create_company,
     deliver,
     issue_invite,
+    set_admin_mfa,
 )
 
 
@@ -50,20 +49,7 @@ def main():
             else:
                 with company_transaction(session, args.tenant, actor) as scope:
                     if args.operation == "admin-mfa":
-                        scope.tenant.require_admin_mfa = args.policy == "required"
-                        if scope.tenant.require_admin_mfa:
-                            session.execute(
-                                update(LoginSession)
-                                .where(
-                                    LoginSession.tenant_id == scope.tenant.id,
-                                    LoginSession.user_id.in_(scope.admins()),
-                                    LoginSession.mfa_verified.is_(False),
-                                )
-                                .values(revoked=True)
-                            )
-                        scope.record(
-                            "company.admin_mfa." + args.policy, scope.tenant.id
-                        )
+                        set_admin_mfa(scope, args.policy == "required")
                         return
                     if args.operation == "suspend":
                         revoke_sessions(session, scope.tenant.id)

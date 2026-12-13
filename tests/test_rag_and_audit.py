@@ -18,7 +18,7 @@ from app.services.llm import (
     Selection,
     get_provider,
 )
-from tests.test_retrieval import actor, upload
+from tests.test_retrieval import actor, fresh_bearer, upload
 from tests.test_retrieval import authorized as authorized
 
 
@@ -65,6 +65,8 @@ def test_grounded_citations_and_audit_scope(authorized, sessions, credentials):
     assert denied.status_code == 403 and "What is the launch code?" not in denied.text
     uid = client.get("/auth/me").json()["user_id"]
     role_for(sessions, uid, "admin")
+    assert client.get(path).status_code == 403
+    client.headers["Authorization"] = fresh_bearer(sessions, uid)
     # A legacy row with no details and an older row test both migration-free paths.
     with sessions.begin() as session:
         for age in (1, 40):
@@ -94,7 +96,7 @@ def test_grounded_citations_and_audit_scope(authorized, sessions, credentials):
     assert client.get(path + "?days=0").status_code == 422
     other_uid, token = actor(sessions)
     role_for(sessions, other_uid, "admin")
-    client.headers["Authorization"] = token
+    client.headers["Authorization"] = fresh_bearer(sessions, other_uid)
     denied = client.get(path + "?tenant_id=" + credentials["tenant_id"])
     assert denied.status_code == 404 and "What is the launch code?" not in denied.text
     assert client.get(f"/audit/documents/{other}").status_code == 404
@@ -147,6 +149,8 @@ def test_acl_sync_and_immediate_revocation(
     points, _ = vector_store.client.scroll(vector_store.collection)
     assert all(p.payload["allowed_roles"] == [role] for p in points)
     client.headers["Authorization"] = token
+    assert ask(client)["citations"] == []
+    client.headers["Authorization"] = fresh_bearer(sessions, uid)
     assert ask(client)["citations"][0]["document_id"] == doc
     upload(client, "Lunch starts at noon.")
     if sync_fails:

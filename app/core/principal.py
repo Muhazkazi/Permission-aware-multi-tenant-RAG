@@ -16,6 +16,7 @@ class AuthenticatedPrincipal:
     roles: tuple[Role, ...]
 
     session_id: str | None = None
+    unsigned_admin: bool = False
 
     @property
     def tenant_id(self) -> str:

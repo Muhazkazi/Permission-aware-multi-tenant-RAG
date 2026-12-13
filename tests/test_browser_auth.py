@@ -462,6 +462,7 @@ def test_invitation_recipient_limit(browser, creds, sessions, monkeypatch):
     auth = login(browser, creds)
     uid = browser.get("/auth/me", headers=auth).json()["user_id"]
     role_for(sessions, uid, "admin")
+    auth = login(browser, creds)
     mail = Mock()
     monkeypatch.setitem(app.dependency_overrides, get_mailer, lambda: mail)
     monkeypatch.setattr(auth_limits, "ACCOUNT_LIMIT", 1)

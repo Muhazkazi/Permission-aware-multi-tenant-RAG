@@ -30,9 +30,10 @@ export class ApiError extends Error {
     super("Request failed");
   }
 }
+export type ReportPath = `/admin/${string}` | `/audit/${string}`;
 type DocumentPath = `/documents/${string}` | `/admin/documents/${string}`;
 async function send(
-  path: AuthPath | "/rag/query" | DocumentPath,
+  path: AuthPath | "/rag/query" | DocumentPath | ReportPath,
   options: RequestInit,
 ) {
   const response = await fetch(path, {
@@ -75,7 +76,11 @@ function clear() {
 if (channel)
   channel.onmessage = () => {
     clear();
-    if (location.pathname === "/" || /^\/documents\/?$/.test(location.pathname))
+    if (
+      location.pathname.startsWith("/administration/") ||
+      location.pathname === "/" ||
+      /^\/documents\/?$/.test(location.pathname)
+    )
       location.replace("/sign-in");
   };
 function rotate(path: "/auth/refresh" | "/auth/logout") {
@@ -234,8 +239,18 @@ export function documentRequest<T>(
   return authenticated<T>(path, options, (response) => response.json());
 }
 
+export function adminRequest<T>(path: ReportPath, options: RequestInit = {}) {
+  return authenticated<T>(path, options, async (response) =>
+    response.status === 204 ? undefined : response.json(),
+  );
+}
+
+export function downloadReport(path: ReportPath) {
+  return authenticated(path, {}, (response) => response.blob());
+}
+
 async function authenticated<T>(
-  path: DocumentPath | "/rag/query",
+  path: DocumentPath | ReportPath | "/rag/query",
   options: RequestInit,
   read: (response: Response) => Promise<T>,
 ): Promise<T> {

@@ -11,6 +11,7 @@ from app.db.models.document_permission import DocumentPermission
 from app.db.models.document_user_permission import DocumentUserPermission
 from app.db.models.management import AdminAuditLog, DocumentApproval, Invitation
 from app.db.models.role import Role
+from app.db.models.security import SecurityAlert
 from app.db.models.session import LoginSession, RefreshCredential
 from app.db.models.tenant import Tenant
 from app.db.models.user import User
@@ -28,6 +29,7 @@ __all__ = [
     "DocumentUserPermission",
     "RetrievalAuditLog",
     "Role",
+    "SecurityAlert",
     "Tenant",
     "User",
     "UserRole",

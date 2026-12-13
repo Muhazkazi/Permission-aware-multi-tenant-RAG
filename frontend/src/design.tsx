@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 import { Mail, ShieldCheck } from "lucide-react";
 import { Appearance, Masthead, PageHeader } from "./components/layout";
+import { AccountStatus, AdminTable, Stepper } from "./admin/shared";
 import { Answer, QuestionBox } from "./ask";
 import {
   ClassificationChoices,
@@ -189,6 +190,27 @@ function Samples({ dark }: { dark: boolean }) {
         ]}
       />
       <Answer passages={[]} />
+      <h3>Administration</h3>
+      <AdminTable
+        head={["Person", "Status"]}
+        rows={[
+          {
+            id: "sample-active",
+            cells: ["alex@example.test", <AccountStatus active />],
+          },
+          {
+            id: "sample-inactive",
+            cells: ["lee@example.test", <AccountStatus active={false} />],
+          },
+        ]}
+        empty="No people"
+        help="Invite someone to join."
+      />
+      <Stepper
+        page={page - 1}
+        next={page < 3}
+        setPage={(n) => setPage(n + 1)}
+      />
       <h3>Documents</h3>
       <div className="flex flex-wrap gap-4">
         <Status status="queued" />

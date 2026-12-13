@@ -23,6 +23,7 @@ function App({ reset }: { reset?: string }) {
       <Suspense fallback={<Skeleton />}>
         <Routes>
           <Route path="/" element={<Shell />} />
+          <Route path="/administration/:page" element={<Shell />} />
           <Route path="/documents" element={<Shell />} />
           <Route path="/sign-in" element={<SignIn />} />
           <Route path="/forgot-password" element={<Forgot />} />

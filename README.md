@@ -259,7 +259,10 @@ Send `company_slug`, `email` and `password` as JSON to `POST /auth/login`.
 An enrolled account also sends `code` containing a TOTP or an unused recovery
 code. Keep the returned short-lived access token in memory and send it in the
 Authorization bearer header. `GET /auth/me` resolves the active company, user,
-session family and current roles from SQL on each request.
+session family and current roles from SQL on each request. Only signed role IDs
+that still have a matching membership can grant access. Removing a membership
+restricts the next request. Adding one requires a fresh access token through
+sign-in or session refresh.
 
 | Browser operation | Request |
 |---|---|
@@ -537,13 +540,20 @@ audit, or provider failures return 503.
 the tenant's `admin` role. The response lists retrieval events newest first.
 Each entry includes the audit UUID as its request ID, timestamp, requesting
 user, action, retrieval outcome, model, chunk IDs for that document and
-`query_text`. This tenant-admin endpoint is the only API that exposes the stored
-query. Entries written before revision `20261130_0006` return `null` for that
+`query_text`. Only this report and its audited tenant-admin CSV export expose the
+stored query. Entries written before revision `20261130_0006` return `null` for that
 field. The response instructs caches to use `no-store`. A RAG
 event records context retrieved for the configured model before generation
 begins. Older search entries resolve their chunk IDs using the current registry.
 The time window accepts 1–365 days. Use `limit` (1–500) and `offset` to page
 through results. The query scans the tenant's audit window for document matches.
+For a custom range, supply both `start` and `end` as inclusive UTC dates
+(`YYYY-MM-DD`). These dates take precedence over `days`. Keep the database
+session time zone at UTC. `GET /audit/documents/{document_id}/export.csv`
+uses the same window across all pages. It quotes fields, neutralizes formula
+prefixes and records `audit.document_export` before returning the file.
+Exports over 16 million characters return 413. Narrow the date range to retry.
+Downloaded files contain sensitive queries and should be handled accordingly.
 
 MySQL and SQLite reject row updates and deletes with database triggers. SQLite
 also guards against replacing an existing audit row on insert. Treat the audit
@@ -666,7 +676,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
 docker compose build api worker
 docker compose up -d --wait mysql redis qdrant
-docker compose run --rm --no-deps api alembic upgrade 20261212_0010
+docker compose run --rm --no-deps api alembic upgrade 20261213_0011
 docker compose up -d api worker
 ```
 
@@ -693,12 +703,14 @@ and the single-admin audit reason. Downgrade is blocked to preserve audit histor
 Revision `20261212_0010` adds document status and work scheduling. Stop old
 API processes before upgrading. Older code cannot enforce deletion or readiness.
 Downgrade is blocked while any document is not ready.
+Revision `20261213_0011` adds append-only, tenant-scoped security alerts for
+dropped retrieval results. It retains historical audits and blocks downgrade.
 
 ```powershell
 docker compose build api worker
 docker compose stop api worker
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261212_0010
+docker compose run --rm --no-deps api alembic upgrade 20261213_0011
 docker compose up -d --no-build --force-recreate api worker
 ```
 
@@ -730,7 +742,12 @@ private relay. The built-in adapter uses plain SMTP.
 
 | Tenant-admin operation | HTTP request |
 |---|---|
-| List users or roles | `GET /admin/users`, `GET /admin/roles` |
+| Search people by email or list roles | `GET /admin/users?search=alice`, `GET /admin/roles` |
+| Inspect role members and document grants | `GET /admin/roles/{id}` |
+| View company counts | `GET /admin/overview` |
+| Filter the management log | `GET /admin/activity?days=30&action=role.create` |
+| See failed sign-ins and dropped results | `GET /admin/security?kind=all` or filter by `login` or `drop` |
+| Change admin sign-in policy | `PATCH /admin/security` with `{"require_admin_mfa":true}` or `false` |
 | Invite a user | `POST /admin/invitations` with `{"email":"staff@example.test"}` |
 | Deactivate or reactivate a user | `PATCH /admin/users/{id}` with `{"is_active":false}` or `true` |
 | Create or rename a role | `POST /admin/roles` or `PATCH /admin/roles/{id}` with `{"name":"finance"}` |
@@ -745,7 +762,7 @@ deleted through the API. Removing or deactivating the last active admin
 returns 409. User deactivation preserves history. Remove all memberships
 and document grants before deleting a role. Retry deletion after a vector
 service failure. Document payloads store stable role IDs, so renames leave
-document grants intact and membership changes take effect on the next request.
+document grants intact. Revocations take effect on the next request.
 
 ```powershell
 docker compose exec api python -m scripts.company suspend --tenant <company-uuid>

@@ -3,18 +3,19 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import require_role
 from app.core.principal import AuthenticatedPrincipal
-from app.db.models import Role, User
+from app.db.models import DocumentPermission, Role, User, UserRole
 from app.db.session import get_db_session
 from app.integrations.mail import InvitationMailer, get_mailer
 from app.schemas.management import (
     AcceptInput,
     InviteInput,
     RoleInput,
+    RoleSummary,
     RoleView,
     StatusInput,
     UserView,
@@ -33,14 +34,21 @@ Offset = Annotated[int, Query(ge=0)]
 
 @router.get("/users")
 def list_users(
-    admin: Admin, db: DB, limit: Limit = 50, offset: Offset = 0
+    admin: Admin,
+    db: DB,
+    limit: Limit = 50,
+    offset: Offset = 0,
+    search: Annotated[str, Query(max_length=320)] = "",
 ) -> list[UserView]:
     with mgmt.admin_transaction(db, admin) as scope:
         users = db.scalars(
             select(User)
-            .where(User.tenant_id == scope.tenant.id)
+            .where(
+                User.tenant_id == scope.tenant.id,
+                func.lower(User.email).contains(search.lower(), autoescape=True),
+            )
             .options(selectinload(User.user_roles))
-            .order_by(User.id)
+            .order_by(User.email, User.id)
             .offset(offset)
             .limit(limit)
         )
@@ -89,16 +97,27 @@ def user_status(uid: str, data: StatusInput, admin: Admin, db: DB) -> None:
 @router.get("/roles")
 def list_roles(
     admin: Admin, db: DB, limit: Limit = 50, offset: Offset = 0
-) -> list[RoleView]:
+) -> list[RoleSummary]:
     with mgmt.admin_transaction(db, admin) as scope:
-        roles = db.scalars(
-            select(Role)
+
+        def count(model):
+            return (
+                select(func.count())
+                .select_from(model)
+                .where(model.tenant_id == scope.tenant.id, model.role_id == Role.id)
+                .scalar_subquery()
+            )
+
+        roles = db.execute(
+            select(Role, count(UserRole), count(DocumentPermission))
             .where(Role.tenant_id == scope.tenant.id)
-            .order_by(Role.id)
+            .order_by(Role.name, Role.id)
             .offset(offset)
             .limit(limit)
         )
-        result = [RoleView(id=r.id, name=r.name) for r in roles]
+        result = [
+            RoleSummary(id=r.id, name=r.name, members=m, grants=g) for r, m, g in roles
+        ]
         scope.record("role.list", scope.tenant.id)
         return result
 

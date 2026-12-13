@@ -24,7 +24,7 @@ from app.db.session import create_session_factory
 from app.main import app
 from app.services import document_service, retrieval
 from app.services.llm import LocalProvider, get_provider
-from tests.test_retrieval import actor, upload
+from tests.test_retrieval import actor, fresh_bearer, upload
 from tests.test_retrieval import authorized as authorized
 
 ENDPOINTS = ["/retrieval/search", "/rag/query"]
@@ -223,6 +223,7 @@ def test_revocation_during_vector_search(
             session.add(DocumentPermission(document=doc, role=role))
         else:
             doc.classification = "public"
+    authorized.headers["Authorization"] = fresh_bearer(sessions, uid)
     search = vector_store.search
 
     def search_then_revoke(principal, documents, query, limit):

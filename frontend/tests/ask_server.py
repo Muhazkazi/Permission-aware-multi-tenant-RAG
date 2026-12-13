@@ -2,12 +2,23 @@
 
 import os
 from threading import Event, Thread
+from unittest.mock import Mock
+from uuid import uuid4
 
 import uvicorn
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.passwords import hash_password
-from app.db.models import Role, Tenant, User, UserRole
+from app.db.models import (
+    DocumentPermission,
+    Role,
+    SecurityAlert,
+    Tenant,
+    User,
+    UserRole,
+)
+from app.integrations.mail import get_mailer
 from app.main import app
 from app.services.document_jobs import run_once
 from scripts.demo_runtime import local_runtime
@@ -45,6 +56,41 @@ def seed(rt, slug, password):
     )
     upload.raise_for_status()
     assert run_once(rt.sessions, get_settings(), rt.store, rt.encoder)
+    if slug.startswith("office-"):
+        headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+        rt.api.post(
+            "/rag/query",
+            headers=headers,
+            json={"query": "What is the annual leave allowance?"},
+        ).raise_for_status()
+        rt.api.post(
+            "/auth/login",
+            json={
+                "company_slug": slug,
+                "email": "unknown@example.test",
+                "password": password,
+            },
+        )
+        with rt.sessions.begin() as db:
+            hr = db.scalar(
+                select(Role).where(Role.tenant_id == tenant.id, Role.name == "hr")
+            )
+            db.add(
+                DocumentPermission(
+                    tenant_id=tenant.id,
+                    role_id=hr.id,
+                    document_id=upload.json()["document_id"],
+                )
+            )
+            db.add(
+                SecurityAlert(
+                    tenant_id=tenant.id,
+                    user_id=hr.user_roles[0].user_id,
+                    request_id=str(uuid4()),
+                    reason="access_denied",
+                    point_id=str(uuid4()),
+                )
+            )
     if slug.startswith("library-"):
         for i, name in enumerate(
             (
@@ -82,9 +128,10 @@ def work(rt, stop):
 
 if __name__ == "__main__":
     with local_runtime() as runtime:
+        app.dependency_overrides[get_mailer] = lambda: Mock()
         for width in (1440, 390):
             for theme in ("light", "dark"):
-                for prefix in ("studio", "library"):
+                for prefix in ("studio", "library", "office"):
                     seed(
                         runtime,
                         f"{prefix}-{width}-{theme}",

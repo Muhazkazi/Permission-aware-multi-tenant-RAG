@@ -18,6 +18,7 @@ from app.db.models import (
     Document,
     DocumentPermission,
     Invitation,
+    LoginSession,
     Role,
     Tenant,
     User,
@@ -26,7 +27,7 @@ from app.db.models import (
 from app.integrations.mail import InvitationMailer
 from app.schemas.management import CompanyInput
 from app.services.auth_limits import account_limit
-from app.services.auth_sessions import revoke_sessions
+from app.services.auth_sessions import now, revoke_sessions
 from app.services.vector_store import VectorStore
 
 
@@ -128,10 +129,26 @@ def company_transaction(session: Session, tid: str, actor: str) -> Iterator[Mana
 @contextmanager
 def admin_transaction(session: Session, principal: AuthenticatedPrincipal):
     uid = principal.user.id
+    signed_admin = [role.id for role in principal.roles if role.name == "admin"]
     with company_transaction(session, principal.tenant_id, uid) as scope:
+        # A logout or policy change can commit while waiting for the tenant lock.
+        family = (
+            session.get(LoginSession, principal.session_id)
+            if principal.session_id
+            else None
+        )
         if (
-            not scope.tenant.is_active
-            or session.scalar(scope.admins().where(User.id == uid)) is None
+            not family
+            or family.revoked
+            or family.expires_at <= now()
+            or family.tenant_id != scope.tenant.id
+            or family.user_id != uid
+            or (scope.tenant.require_admin_mfa and not family.mfa_verified)
+            or not scope.tenant.is_active
+            or session.scalar(
+                scope.admins().where(User.id == uid, Role.id.in_(signed_admin))
+            )
+            is None
         ):
             raise ManagementError(403, "Insufficient access.")
         yield scope
@@ -237,6 +254,22 @@ def accept_invite(session: Session, token: str, password: str) -> str:
         scope.record("invitation.accept", invite.id)
         session.delete(invite)
         return tid
+
+
+def set_admin_mfa(scope: Management, required: bool):
+    scope.tenant.require_admin_mfa = required
+    if required:
+        scope.db.execute(
+            update(LoginSession)
+            .where(
+                LoginSession.tenant_id == scope.tenant.id,
+                LoginSession.user_id.in_(scope.admins()),
+                LoginSession.mfa_verified.is_(False),
+            )
+            .values(revoked=True)
+        )
+    policy = "required" if required else "optional"
+    scope.record("company.admin_mfa." + policy, scope.tenant.id)
 
 
 def set_active(scope: Management, uid: str, active: bool):

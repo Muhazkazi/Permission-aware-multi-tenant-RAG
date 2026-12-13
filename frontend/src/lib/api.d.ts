@@ -214,6 +214,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/audit/documents/{document_id}/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Document Activity */
+        get: operations["export_document_activity_audit_documents__document_id__export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/rag/query": {
         parameters: {
             query?: never;
@@ -550,7 +567,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Role Details */
+        get: operations["role_details_admin_roles__rid__get"];
         put?: never;
         post?: never;
         /** Delete Role */
@@ -577,6 +595,58 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_admin_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Activity */
+        get: operations["activity_admin_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Security */
+        get: operations["security_admin_security_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Policy */
+        patch: operations["change_policy_admin_security_patch"];
         trace?: never;
     };
     "/auth/invitations/accept": {
@@ -669,6 +739,15 @@ export interface components {
             /** Email */
             email: string;
         };
+        /** ActivityPage */
+        ActivityPage: {
+            /** Actions */
+            actions: string[];
+            /** Items */
+            items: components["schemas"]["ManagementEvent"][];
+            /** Total */
+            total: number;
+        };
         /** AdminDocument */
         AdminDocument: {
             /** Document Id */
@@ -707,6 +786,8 @@ export interface components {
             request_id: string;
             /** User Id */
             user_id: string;
+            /** Person */
+            person: string;
             /** Action */
             action: string;
             /** Outcome */
@@ -944,6 +1025,13 @@ export interface components {
          * @enum {string}
          */
         DocumentStatus: "queued" | "processing" | "ready" | "failed" | "deleted";
+        /** Grant */
+        Grant: {
+            /** Document Id */
+            document_id: string;
+            /** Name */
+            name: string;
+        };
         /** GrantView */
         GrantView: {
             /** Document Id */
@@ -1009,6 +1097,40 @@ export interface components {
             password: string;
             /** Code */
             code?: string | null;
+        };
+        /** ManagementEvent */
+        ManagementEvent: {
+            /** Id */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Actor */
+            actor: string;
+            /** Action */
+            action: string;
+            /** Target */
+            target: string;
+            /** Self Grant Reason */
+            self_grant_reason: string | null;
+        };
+        /** MfaPolicy */
+        MfaPolicy: {
+            /** Require Admin Mfa */
+            require_admin_mfa: boolean;
+        };
+        /** Overview */
+        Overview: {
+            /** Users */
+            users: number;
+            /** Documents */
+            documents: number;
+            /** Queries */
+            queries: number;
+            /** Alerts */
+            alerts: number;
         };
         /** PendingApproval */
         PendingApproval: {
@@ -1118,10 +1240,28 @@ export interface components {
              */
             new_password: string;
         };
+        /** RoleDetails */
+        RoleDetails: {
+            /** Members */
+            members: string[];
+            /** Grants */
+            grants: components["schemas"]["Grant"][];
+        };
         /** RoleInput */
         RoleInput: {
             /** Name */
             name: string;
+        };
+        /** RoleSummary */
+        RoleSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Members */
+            members: number;
+            /** Grants */
+            grants: number;
         };
         /** RoleView */
         RoleView: {
@@ -1156,6 +1296,31 @@ export interface components {
              * @default 5
              */
             top_k: number;
+        };
+        /** SecurityEvent */
+        SecurityEvent: {
+            /** Id */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Person */
+            person: string | null;
+            /** Reason */
+            reason: string;
+            /** Request Id */
+            request_id: string | null;
+        };
+        /** SecurityPage */
+        SecurityPage: {
+            /** Require Admin Mfa */
+            require_admin_mfa: boolean;
+            /** Items */
+            items: components["schemas"]["SecurityEvent"][];
+            /** Total */
+            total: number;
         };
         /** StatusInput */
         StatusInput: {
@@ -1520,9 +1685,11 @@ export interface operations {
     document_access_audit_documents__document_id__get: {
         parameters: {
             query?: {
-                days?: number;
                 limit?: number;
                 offset?: number;
+                days?: number;
+                start?: string | null;
+                end?: string | null;
             };
             header?: never;
             path: {
@@ -1540,6 +1707,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuditEntry"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_document_activity_audit_documents__document_id__export_csv_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -2173,6 +2373,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
+                search?: string;
             };
             header?: never;
             path?: never;
@@ -2282,7 +2483,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RoleView"][];
+                    "application/json": components["schemas"]["RoleSummary"][];
                 };
             };
             /** @description Validation Error */
@@ -2316,6 +2517,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    role_details_admin_roles__rid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDetails"];
                 };
             };
             /** @description Validation Error */
@@ -2434,6 +2666,124 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_admin_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+        };
+    };
+    activity_admin_activity_get: {
+        parameters: {
+            query?: {
+                action?: string | null;
+                days?: number;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    security_admin_security_get: {
+        parameters: {
+            query?: {
+                kind?: "all" | "login" | "drop";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_policy_admin_security_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaPolicy"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

@@ -1,0 +1,228 @@
+import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+async function signIn(page: Page, slug: string, account: string) {
+  await page.goto("/sign-in");
+  await page.getByLabel("Company slug").fill(slug);
+  await page.getByLabel("Work email").fill(account + "@example.test");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill(process.env.ASK_TEST_PASSWORD!);
+  const login = page.waitForResponse("**/auth/login");
+  await button(page, "Sign in").click();
+  await expect(page.getByLabel("Your question")).toBeVisible();
+  return "Bearer " + (await (await login).json()).access_token;
+}
+
+async function visit(page: Page, name: string) {
+  if (page.viewportSize()!.width === 390)
+    await button(page, "Navigation").click();
+  await page.getByRole("link", { name, exact: true }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name, exact: true }),
+  ).toBeVisible();
+}
+
+test("Non-admins receive HTTP 403 from every administration API", async ({
+  page,
+  request,
+}, info) => {
+  const slug = "office-" + info.project.name;
+  const api = "http://127.0.0.1:8011";
+  const login = await request.post(api + "/auth/login", {
+    data: {
+      company_slug: slug,
+      email: "admin@example.test",
+      password: process.env.ASK_TEST_PASSWORD,
+    },
+  });
+  const headers = {
+    Authorization: "Bearer " + (await login.json()).access_token,
+  };
+  const [doc] = await (
+    await request.get(api + "/admin/documents", { headers })
+  ).json();
+  const [role] = await (
+    await request.get(api + "/admin/roles", { headers })
+  ).json();
+  const user = (
+    await (await request.get(api + "/admin/users", { headers })).json()
+  ).find((u: { email: string }) => u.email === "employee@example.test");
+  const bearer = await signIn(page, slug, "employee");
+  await expect(page.getByRole("link", { name: "People" })).toHaveCount(0);
+  await page.goto("/administration/people");
+  await expect(
+    page.getByRole("heading", { name: "Access denied" }),
+  ).toBeVisible();
+  const routes: [string, string, object?][] = [
+    ["GET", "/admin/overview"],
+    ["GET", "/admin/users"],
+    ["GET", "/admin/roles"],
+    ["GET", "/admin/roles/" + role.id],
+    ["GET", "/admin/documents"],
+    ["GET", "/admin/security"],
+    ["GET", "/admin/activity"],
+    ["GET", "/audit/documents/" + doc.document_id],
+    ["GET", "/audit/documents/" + doc.document_id + "/export.csv"],
+    ["PATCH", "/admin/security", { require_admin_mfa: true }],
+    ["POST", "/admin/roles", { name: "design" }],
+    ["PATCH", "/admin/roles/" + role.id, { name: "editor" }],
+    ["DELETE", "/admin/roles/" + role.id],
+    ["POST", "/admin/invitations", { email: "invite@example.test" }],
+    ["PATCH", "/admin/users/" + user.id, { is_active: false }],
+    ["PUT", `/admin/users/${user.id}/roles/${role.id}`],
+    ["DELETE", `/admin/users/${user.id}/roles/${role.id}`],
+    [
+      "POST",
+      `/admin/documents/${doc.document_id}/approvals/example/approve`,
+      { confirm: true },
+    ],
+  ];
+  for (const [method, path, data] of routes) {
+    const res = await request.fetch(api + path, {
+      method,
+      data,
+      headers: { Authorization: bearer, "X-Role": "admin" },
+    });
+    expect(res.status(), method + " " + path).toBe(403);
+  }
+});
+
+test("Administration gallery and WCAG AA", async ({ page }, info) => {
+  const shot = async (name: string) => {
+    await page.evaluate(() => document.fonts.ready);
+    await page.mouse.move(0, 0);
+    await page.screenshot({
+      path: "screenshots/" + info.project.name + "/admin-" + name + ".png",
+      animations: "disabled",
+    });
+    expect
+      .soft(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        name,
+      )
+      .toBeLessThanOrEqual(page.viewportSize()!.width);
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect
+      .soft(
+        axe.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+        name,
+      )
+      .toEqual([]);
+  };
+  const dialog = page.getByRole("dialog");
+  await signIn(page, "office-" + info.project.name, "admin");
+  await visit(page, "Overview");
+  await page.getByText("Active users").waitFor();
+  await page.getByRole("table").waitFor();
+  await shot("overview");
+  await visit(page, "People");
+  await button(page, "Manage employee@example.test").waitFor();
+  await shot("people");
+  await button(page, "Invite person").click();
+  await shot("invite");
+  await page.keyboard.press("Escape");
+  await button(page, "Manage employee@example.test").click();
+  await shot("manage");
+  await button(page, "Deactivate account").click();
+  await shot("confirm");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await visit(page, "Roles");
+  await button(page, "Details for hr").waitFor();
+  await shot("roles");
+  await button(page, "Details for hr").click();
+  await dialog.getByText("Leave policy.txt").waitFor();
+  await shot("role-details");
+  await page.keyboard.press("Escape");
+  await visit(page, "Document activity");
+  await page.getByLabel("Document", { exact: true }).waitFor();
+  await shot("choose");
+  await page
+    .getByLabel("Document", { exact: true })
+    .selectOption({ label: "Leave policy.txt" });
+  await page.getByText("View query").click();
+  await shot("document");
+  await page.getByLabel("Date range").selectOption("custom");
+  await shot("custom");
+  await page.getByLabel("From (UTC)").fill("2000-01-01");
+  await page.getByLabel("Through (UTC)").fill("2000-01-02");
+  await expect(page.getByText("No retrievals in this period")).toBeVisible();
+  await expect(button(page, "Export CSV")).toBeDisabled();
+  await shot("empty");
+  await page.getByLabel("Date range").selectOption("90");
+  await expect(page.getByText("View query")).toBeVisible();
+  await page.getByLabel("Date range").selectOption("7");
+  const file = page.waitForEvent("download");
+  await button(page, "Export CSV").click();
+  expect((await file).suggestedFilename()).toBe("document-activity.csv");
+  await visit(page, "Admin activity");
+  await page
+    .getByText("Exported document activity", { exact: true })
+    .last()
+    .waitFor();
+  await shot("activity");
+  await page
+    .getByLabel("Filter by action")
+    .selectOption("audit.document_export");
+  await expect(
+    page.getByRole("table").getByText("Exported document activity"),
+  ).toHaveCount(1);
+  await visit(page, "Security");
+  await page.getByText("Dropped result", { exact: true }).waitFor();
+  await shot("security");
+  await page.getByLabel("Filter alerts").selectOption("login");
+  await expect(page.getByText("Sign-in blocked")).toBeVisible();
+  await button(page, "Require for admins").click();
+  await shot("policy");
+  await page.keyboard.press("Escape");
+
+  await visit(page, "Roles");
+  const confirm = (name: string) =>
+    page
+      .getByRole("dialog")
+      .last()
+      .getByRole("button", { name, exact: true })
+      .click();
+  await button(page, "Create role").click();
+  await page.getByLabel("Role name").fill("operations");
+  await shot("create");
+  await confirm("Create role");
+  await button(page, "Rename operations").click();
+  await page.getByLabel("Role name").fill("support");
+  await confirm("Save name");
+  await expect(button(page, "Details for support")).toBeVisible();
+
+  await visit(page, "People");
+  await button(page, "Invite person").click();
+  await page.getByLabel("Work email").fill("invited@example.test");
+  await confirm("Send invitation");
+  await expect(page.getByText("Invitation sent")).toBeVisible();
+  await page.getByLabel("Search people").fill("employee");
+  await expect(button(page, "Manage hr@example.test")).toHaveCount(0);
+  await button(page, "Manage employee@example.test").click();
+  await page.getByLabel("Role to assign").selectOption({ label: "support" });
+  await button(page, "Assign").click();
+  await confirm("Assign role");
+  await button(page, "Remove support").click();
+  await confirm("Remove role");
+  await expect(button(page, "Remove support")).toHaveCount(0);
+  await button(page, "Deactivate account").click();
+  await confirm("Deactivate");
+  await button(page, "Reactivate account").click();
+  await confirm("Reactivate");
+  await expect(button(page, "Deactivate account")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await visit(page, "Roles");
+  await button(page, "Delete support").click();
+  await confirm("Delete role");
+  await expect(page.getByText("Role deleted")).toBeVisible();
+  await visit(page, "Security");
+  await button(page, "Require for admins").click();
+  await confirm("Require for admins");
+  await expect(page).toHaveURL("/sign-in");
+});

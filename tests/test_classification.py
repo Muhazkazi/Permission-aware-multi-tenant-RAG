@@ -18,7 +18,7 @@ from app.services.document_acl import (
 from app.services.llm import LocalProvider, get_provider
 from app.services.vector_store import document_filter
 from tests.test_rag_and_audit import role_for
-from tests.test_retrieval import actor
+from tests.test_retrieval import actor, fresh_bearer
 from tests.test_retrieval import authorized as authorized
 
 
@@ -81,6 +81,7 @@ def test_classification_matrix(
     foreign_user, foreign_token = actor(sessions)
     client.headers["Authorization"] = foreign_token
     role_for(sessions, foreign_user, "reader")
+    client.headers["Authorization"] = fresh_bearer(sessions, foreign_user)
     # Give this tenant a candidate so even its denied reads exercise Qdrant.
     anchor = upload(client, "public", "Foreign meeting schedule.").json()["document_id"]
 
@@ -92,6 +93,7 @@ def test_classification_matrix(
             client.headers["Authorization"] = owner_token
             if persona == "owner":
                 role_for(sessions, owner_id, "staff")
+                client.headers["Authorization"] = fresh_bearer(sessions, owner_id)
         else:
             uid, client.headers["Authorization"] = actor(sessions, tenant)
             if persona == "user-granted":
@@ -107,6 +109,7 @@ def test_classification_matrix(
                         )
             elif persona != "no-role":
                 rid = role_for(sessions, uid, "reader")
+                client.headers["Authorization"] = fresh_bearer(sessions, uid)
                 if persona == "granted":
                     for doc_id in documents.values():
                         with sessions() as session:

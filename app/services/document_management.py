@@ -1,7 +1,7 @@
 """Document managers edit metadata and grants independently of read access."""
 
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import exists, or_, select
@@ -42,12 +42,10 @@ def _principal(db: Session, claims: AccessTokenClaims):
         raise ManagementError(401, "Could not validate credentials.") from None
     if current.user.id != claims.subject:
         raise ManagementError(401, "Could not validate credentials.")
-    roles = tuple(role for role in current.roles if role.id in claims.role_ids)
-    principal = replace(current, roles=roles)
     # Newly promoted owners must not bypass self-grant checks with an old JWT.
-    if "admin" in current.role_names and "admin" not in principal.role_names:
+    if current.unsigned_admin:
         raise ManagementError(403, "Refresh your access token.")
-    return principal
+    return current
 
 
 def status_document(
