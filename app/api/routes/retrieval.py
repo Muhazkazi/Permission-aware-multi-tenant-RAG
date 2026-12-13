@@ -10,6 +10,7 @@ from app.core.principal import AuthenticatedPrincipal
 from app.db.session import get_db_session
 from app.schemas.retrieval import SearchHit, SearchRequest
 from app.services.embeddings import Embeddings, get_embeddings
+from app.services.quota import charge_query
 from app.services.retrieval import RetrievalError, retrieve
 from app.services.vector_store import VectorStore, get_vector_store
 
@@ -24,6 +25,7 @@ def search(
     store: Annotated[VectorStore, Depends(get_vector_store)],
     encoder: Annotated[Embeddings, Depends(get_embeddings)],
 ) -> list[SearchHit]:
+    charge_query(session, principal.tenant_id)
     try:
         _, hits = retrieve(request, principal, session, store, encoder)
         return hits

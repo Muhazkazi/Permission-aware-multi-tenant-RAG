@@ -35,17 +35,66 @@ services:
       LLM_RETRIES: ${LLM_RETRIES:-2}
       LLM_MAX_INPUT_TOKENS: ${LLM_MAX_INPUT_TOKENS:-8192}
       LLM_MAX_OUTPUT_TOKENS: ${LLM_MAX_OUTPUT_TOKENS:-1024}
+      GLOBAL_UPLOAD_SLOTS: ${GLOBAL_UPLOAD_SLOTS:-16}
+      QUOTA_OVERRIDES: '${QUOTA_OVERRIDES:-{}}'
+      TENANT_UPLOAD_SLOTS: ${TENANT_UPLOAD_SLOTS:-4}
+      TENANT_STORAGE_BYTES: ${TENANT_STORAGE_BYTES:-10737418240}
+      TENANT_DOCUMENT_LIMIT: ${TENANT_DOCUMENT_LIMIT:-10000}
+      TENANT_DAILY_UPLOADS: ${TENANT_DAILY_UPLOADS:-1000}
+      TENANT_DAILY_QUERIES: ${TENANT_DAILY_QUERIES:-100000}
+      DB_CAPACITY_PATH: /run/capacity/mysql
+      STORAGE_HEADROOM_BYTES: ${STORAGE_HEADROOM_BYTES:-268435456}
+      STORAGE_HEADROOM_INODES: ${STORAGE_HEADROOM_INODES:-1024}
       UPLOAD_DIR: /var/lib/rag/uploads
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
       CHUNK_SIZE: ${CHUNK_SIZE:-1000}
       CHUNK_OVERLAP: ${CHUNK_OVERLAP:-100}
     volumes:
       - document_uploads:/var/lib/rag/uploads
+      - capacity:/run/capacity:ro
     depends_on:
       redis:
         condition: service_healthy
       mysql:
         condition: service_healthy
+
+  parser:
+    build: ./parser_worker
+    user: "10001:10001"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 16
+    tmpfs: ["/tmp:size=16m,noexec,nosuid,nodev"]
+    volumes:
+      - parser_ipc:/run/parser
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/parser/parse.sock"]
+      interval: 5s
+      timeout: 2s
+
+  scanner:
+    build: ./scanner
+    user: "100:101"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    cpus: 1
+    mem_limit: 3g
+    memswap_limit: 3g
+    pids_limit: 32
+    tmpfs: ["/tmp:size=256m,noexec,nosuid,nodev"]
+    volumes:
+      - scanner_ipc:/run/scanner
+    restart: unless-stopped
 
   worker:
     build: *app-build
@@ -54,7 +103,14 @@ services:
     environment: *app-environment
     volumes:
       - document_uploads:/var/lib/rag/uploads
+      - capacity:/run/capacity:ro
+      - parser_ipc:/run/parser:ro
+      - scanner_ipc:/run/scanner:ro
     depends_on:
+      scanner:
+        condition: service_healthy
+      parser:
+        condition: service_healthy
       mysql:
         condition: service_healthy
       qdrant:
@@ -97,14 +153,19 @@ services:
       - "127.0.0.1:${MYSQL_HOST_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
+      - capacity:/run/capacity
+      - ./scripts/mysql_capacity.sh:/opt/mysql_capacity.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", 'MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=TCP -h127.0.0.1 -u"$$MYSQL_USER" -e "SELECT 1"']
+      test: ["CMD-SHELL", 'MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=TCP -h127.0.0.1 -u"$$MYSQL_USER" -e "SELECT 1" && sh /opt/mysql_capacity.sh']
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 30s
 
 volumes:
+  parser_ipc:
+  scanner_ipc:
   qdrant_data:
   mysql_data:
+  capacity:
   document_uploads:

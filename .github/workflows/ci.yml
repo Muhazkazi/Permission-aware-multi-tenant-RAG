@@ -107,7 +107,6 @@ jobs:
             echo "DATABASE_URL=mysql+pymysql://rag_ci:$db_key@127.0.0.1:3306/rag_demo"
             echo "JWT_SECRET_KEY=$jwt_key"
             echo "DEMO_PASSWORD_KEY=$demo_key"
-            echo "UPLOAD_DIR=$(mktemp -d)"
           } >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v6
@@ -124,11 +123,17 @@ jobs:
       - name: Seed through the staging API and check for leakage
         run: |
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$QDRANT_URL/readyz"
-          uvicorn app.main:app --no-proxy-headers --host 127.0.0.1 --port 8000 --no-access-log &
-          api_pid=$!
-          python -m app.worker &
-          worker_pid=$!
-          trap 'kill "$api_pid" "$worker_pid" 2>/dev/null || true' EXIT
+          docker compose -p ragci --env-file .env.example up --build -d --wait parser scanner
+          docker build -t ragci-app .
+          common=(--network host -e APP_ENV -e DATABASE_URL -e JWT_SECRET_KEY -e DEMO_PASSWORD_KEY
+                  -e QDRANT_URL -e QDRANT_COLLECTION_NAME -e CHUNK_SIZE -e CHUNK_OVERLAP
+                  -e UPLOAD_DIR=/var/lib/rag/uploads -v ragci_uploads:/var/lib/rag/uploads)
+          docker run -d --name ragci-api "${common[@]}" ragci-app \
+            uvicorn app.main:app --no-proxy-headers --host 127.0.0.1 --port 8000 --no-access-log
+          docker run -d --name ragci-worker "${common[@]}" \
+            -v ragci_parser_ipc:/run/parser:ro -v ragci_scanner_ipc:/run/scanner:ro \
+            ragci-app python -m app.worker
+          trap 'docker stop ragci-api ragci-worker' EXIT
           api_url=http://127.0.0.1:8000
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$api_url/health"
           python -m scripts.seed_demo --staging-url "$api_url"

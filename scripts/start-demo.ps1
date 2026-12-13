@@ -79,13 +79,32 @@ try {
         $api.ports[0].published -ne '8000') {
         throw 'The managed demo configuration does not match the isolated staging target.'
     }
-    $mounts = @{mysql='mysql_data'; qdrant='qdrant_data'; api='document_uploads'; worker='document_uploads'}
+    $mounts = @{
+        mysql = @('mysql_data', 'capacity')
+        qdrant = @('qdrant_data')
+        api = @('document_uploads', 'capacity')
+        worker = @('document_uploads', 'capacity', 'parser_ipc', 'scanner_ipc')
+        parser = @('parser_ipc')
+        scanner = @('scanner_ipc')
+    }
     foreach ($service in $mounts.Keys) {
-        $volume = $mounts[$service]
-        $mount = @($config.services.$service.volumes)
-        if ($mount.Count -ne 1 -or $mount[0].type -ne 'volume' -or $mount[0].source -ne $volume -or
-            $config.volumes.$volume.name -ne "rag-demo_$volume") {
-            throw "Unexpected $service demo volume."
+        $entries = @($config.services.$service.volumes)
+        $expected = $mounts[$service]
+        if ($service -eq 'mysql') {
+            $bind = @($entries | Where-Object { $_.type -eq 'bind' })
+            if ($bind.Count -ne 1 -or -not $bind[0].read_only -or
+                $bind[0].target -ne '/opt/mysql_capacity.sh' -or
+                $bind[0].source -ne (Resolve-Path -LiteralPath 'scripts/mysql_capacity.sh').Path) {
+                throw 'Unexpected MySQL health check mount.'
+            }
+            $entries = @($entries | Where-Object { $_.type -ne 'bind' })
+        }
+        if ($entries.Count -ne $expected.Count) { throw "Unexpected $service mount count." }
+        foreach ($volume in $expected) {
+            $match = @($entries | Where-Object { $_.type -eq 'volume' -and $_.source -eq $volume })
+            if ($match.Count -ne 1 -or $config.volumes.$volume.name -ne "rag-demo_$volume") {
+                throw "Unexpected $service demo volume."
+            }
         }
     }
     if ($Stop) {
@@ -117,8 +136,8 @@ try {
         }
     }
 
-    Invoke-Demo build api worker
-    Invoke-Demo up -d --wait --wait-timeout 180 mysql qdrant redis
+    Invoke-Demo build api worker parser scanner
+    Invoke-Demo up -d --wait --wait-timeout 180 mysql qdrant redis parser scanner
     # The official image initializes rag_demo and its user on first boot.
     # Also handle an existing demo instance missing only the database.
     'CREATE DATABASE IF NOT EXISTS rag_demo;' | docker @compose exec -T mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysql -u root'

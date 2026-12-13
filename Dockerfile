@@ -16,7 +16,7 @@ COPY alembic ./alembic
 COPY alembic.ini ./
 COPY scripts/demo_runtime.py scripts/seed_demo.py scripts/run_benchmarks.py scripts/scale_benchmark.py ./scripts/
 COPY scripts/feedback_totals.py scripts/company.py scripts/change_classification.py scripts/change_read_grant.py ./scripts/
-COPY scripts/reindex.py ./scripts/
+COPY scripts/reindex.py scripts/reconcile.py ./scripts/
 
 RUN install -d -m 0700 /var/lib/rag/uploads
 

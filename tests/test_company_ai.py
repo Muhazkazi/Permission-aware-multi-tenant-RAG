@@ -16,7 +16,7 @@ from app.core.config import Settings
 from app.db.models import AdminAuditLog, AIUsage, RetrievalAuditLog, Tenant, User
 from app.main import app
 from app.services import llm
-from app.services.docx_worker import DOCX
+from app.services.extraction import DOCX
 from tests.test_management import admin as admin
 from tests.test_rag_and_audit import ask, role_for
 from tests.test_retrieval import actor, fresh_bearer, upload

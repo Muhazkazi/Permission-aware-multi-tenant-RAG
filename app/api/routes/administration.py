@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, case, func, literal, select, union_all
 
 from app.api.routes.management import DB, Admin, Limit, Offset
+from app.core.config import get_settings
 from app.db.models import (
     AdminAuditLog as Log,
 )
@@ -23,8 +24,44 @@ from app.db.models import (
 from app.db.models.document import DocumentStatus
 from app.schemas.management import AIPolicy, MfaPolicy
 from app.services.management import admin_transaction, set_admin_mfa
+from app.services.quota import counters
 
 router = APIRouter(prefix="/admin", tags=["tenant administration"])
+
+
+class QuotaReport(BaseModel):
+    used_bytes: int
+    reserved_bytes: int
+    storage_limit: int
+    documents: int
+    document_limit: int
+    active_uploads: int
+    upload_slots: int
+    uploads_today: int
+    upload_limit: int
+    queries_today: int
+    query_limit: int
+
+
+@router.get("/usage")
+def company_usage(admin: Admin, db: DB) -> QuotaReport:
+    with admin_transaction(db, admin) as scope:
+        settings = get_settings().company_limits(scope.tenant.id)
+        _, usage = counters(db, scope.tenant.id, settings)
+        scope.record("quota.view", scope.tenant.id)
+        return QuotaReport(
+            used_bytes=usage.used_bytes,
+            reserved_bytes=usage.reserved_bytes,
+            storage_limit=settings.tenant_storage_bytes,
+            documents=usage.documents,
+            document_limit=settings.tenant_document_limit,
+            active_uploads=usage.slots,
+            upload_slots=settings.tenant_upload_slots,
+            uploads_today=usage.uploads,
+            upload_limit=settings.tenant_daily_uploads,
+            queries_today=usage.queries,
+            query_limit=settings.tenant_daily_queries,
+        )
 
 
 class AIReport(AIPolicy):

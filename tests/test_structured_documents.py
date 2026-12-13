@@ -8,8 +8,7 @@ from sqlalchemy import select
 
 from app.db.models import Document, DocumentChunk
 from app.services.chunking import chunk_text
-from app.services.docx_worker import DOCX, W
-from app.services.extraction import InvalidDocument, extract_text
+from app.services.extraction import DOCX, InvalidDocument, W, extract_text
 from tests.test_retrieval import actor, search
 from tests.test_retrieval import authorized as authorized
 
@@ -94,7 +93,7 @@ def test_docx_worker_preserves_headings_runs_tables_and_scope(authorized, sessio
         docx("<w:p/>"),
     ],
 )
-def test_invalid_docx_is_rejected(data):
+def test_invalid_docx_is_rejected(data, file_services):
     with pytest.raises(InvalidDocument):
         extract_text(data, DOCX)
 

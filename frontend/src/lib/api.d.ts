@@ -597,6 +597,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Company Usage */
+        get: operations["company_usage_admin_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/ai": {
         parameters: {
             query?: never;
@@ -1317,6 +1334,31 @@ export interface components {
              * @default false
              */
             revoke: boolean;
+        };
+        /** QuotaReport */
+        QuotaReport: {
+            /** Used Bytes */
+            used_bytes: number;
+            /** Reserved Bytes */
+            reserved_bytes: number;
+            /** Storage Limit */
+            storage_limit: number;
+            /** Documents */
+            documents: number;
+            /** Document Limit */
+            document_limit: number;
+            /** Active Uploads */
+            active_uploads: number;
+            /** Upload Slots */
+            upload_slots: number;
+            /** Uploads Today */
+            uploads_today: number;
+            /** Upload Limit */
+            upload_limit: number;
+            /** Queries Today */
+            queries_today: number;
+            /** Query Limit */
+            query_limit: number;
         };
         /**
          * RagRequest
@@ -2852,6 +2894,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    company_usage_admin_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaReport"];
                 };
             };
         };

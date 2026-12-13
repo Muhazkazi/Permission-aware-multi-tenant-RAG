@@ -17,10 +17,11 @@ from app.db.base import Base
 from app.db.models import Tenant, User
 from app.db.session import create_session_factory, get_db_session
 from app.main import app
-from app.services import auth_limits
+from app.services import auth_limits, extraction
 from app.services.document_jobs import run_once
 from app.services.embeddings import get_embeddings, local_embeddings
 from app.services.vector_store import VectorStore, get_vector_store
+from parser_worker.child import parse
 
 
 @pytest.fixture(autouse=True)
@@ -59,7 +60,20 @@ def vector_store():
 
 
 @pytest.fixture
-def client(sessions, monkeypatch, vector_store) -> Iterator[TestClient]:
+def file_services(monkeypatch):
+    """Replace only the two IPC peers in the isolated test deployment."""
+    def parser(kind, data):
+        try:
+            return parse(kind, data).encode()
+        except Exception:
+            raise extraction.InvalidDocument from None
+
+    monkeypatch.setattr(extraction, "_scan", lambda data: None)
+    monkeypatch.setattr(extraction, "_parse", parser)
+
+
+@pytest.fixture
+def client(sessions, monkeypatch, vector_store, file_services) -> Iterator[TestClient]:
     def request_session() -> Iterator[Session]:
         with sessions() as session:
             yield session

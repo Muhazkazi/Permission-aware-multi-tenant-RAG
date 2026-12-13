@@ -19,8 +19,19 @@ def _original(root: Path, tenant_id: str, key: str):
         or not re.fullmatch("[0-9a-f]{32}", leaf)
     ):
         raise ValueError("Invalid tenant file key.")
-    with tenant_directory(root, namespace) as directory:
+    with tenant_directory(root, namespace, create=False) as directory:
         yield (root / key if directory is None else leaf), directory
+
+
+def original_size(root: Path, tenant_id: str, key: str) -> int:
+    with _original(root, tenant_id, key) as (filename, directory):
+        info = os.stat(filename, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or (
+            os.name == "nt"
+            and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            raise ValueError("Unsafe original.")
+        return info.st_size
 
 
 def read_original(root: Path, tenant_id: str, key: str, maximum: int) -> bytes:
@@ -42,15 +53,17 @@ def read_original(root: Path, tenant_id: str, key: str, maximum: int) -> bytes:
 def remove_original(root: Path, tenant_id: str, key: str) -> None:
     if key.startswith("pending/"):  # Metadata-only documents have no original.
         return
-    with _original(root, tenant_id, key) as (filename, directory):
-        try:
+    try:
+        with _original(root, tenant_id, key) as (filename, directory):
             os.unlink(filename, dir_fd=directory)
-        except FileNotFoundError:
-            pass  # Safe after a lost cleanup commit acknowledgement.
+    except FileNotFoundError:
+        pass  # Safe after a lost cleanup commit acknowledgement.
 
 
 @contextmanager
-def tenant_directory(root: Path, namespace: str) -> Iterator[int | None]:
+def tenant_directory(
+    root: Path, namespace: str, *, create: bool = True
+) -> Iterator[int | None]:
     if (
         not root.is_absolute()
         or root == Path(root.anchor)
@@ -65,7 +78,8 @@ def tenant_directory(root: Path, namespace: str) -> Iterator[int | None]:
         current = Path(root.anchor)
         for part in target.parts[1:]:
             current /= part
-            current.mkdir(mode=0o700, exist_ok=True)
+            if create:
+                current.mkdir(mode=0o700, exist_ok=True)
             info = current.lstat()
             if (
                 not stat.S_ISDIR(info.st_mode)
@@ -82,6 +96,8 @@ def tenant_directory(root: Path, namespace: str) -> Iterator[int | None]:
             try:
                 child = os.open(part, flags, dir_fd=fd)
             except FileNotFoundError:
+                if not create:
+                    raise
                 try:
                     os.mkdir(part, 0o700, dir_fd=fd)
                 except FileExistsError:

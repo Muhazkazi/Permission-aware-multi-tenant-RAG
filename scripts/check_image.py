@@ -3,6 +3,8 @@
 import os
 import subprocess
 import sys
+from base64 import b64decode
+from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,21 +12,20 @@ from zipfile import ZipFile
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from app.main import app
-from app.services import pdf_worker
-from app.services.docx_worker import DOCX, W
-from app.services.extraction import extract_text
+from app.services import extraction
+from app.services.extraction import DOCX, W, extract_text
 from app.services.private_storage import tenant_directory
 
 assert "/documents/upload" in app.openapi()["paths"]
-assert "site-packages" in Path(pdf_worker.__file__).parts
+assert "site-packages" in Path(extraction.__file__).parts
+assert find_spec("pypdf") is None
+assert find_spec("parser_worker") is None
 os.chdir("/app")
 assert (
     ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
-    == "20261213_0014"
+    == "20261213_0015"
 )
 for module in (
     "app.worker",
@@ -33,29 +34,28 @@ for module in (
     "scripts.change_read_grant",
     "scripts.change_classification",
     "scripts.reindex",
+    "scripts.reconcile",
     "scripts.provision_embeddings",
 ):
     subprocess.run([sys.executable, "-m", module, "--help"], check=True)
 subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
 
-writer = PdfWriter()
-page = writer.add_blank_page(200, 200)
-stream = DecodedStreamObject()
-stream.set_data(b"BT /F1 12 Tf (smoke check) Tj ET")
-font = DictionaryObject(
-    {
-        NameObject("/Type"): NameObject("/Font"),
-        NameObject("/Subtype"): NameObject("/Type1"),
-        NameObject("/BaseFont"): NameObject("/Helvetica"),
-    }
+# Static one-page PDF fixture generated with PdfWriter in the test environment.
+pdf = b64decode(
+    b"JVBERi0xLjMKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgKHB5cGRmKQo+PgplbmRvYmoK"
+    b"MiAwIG9iago8PAovVHlwZSAvUGFnZXMKL0NvdW50IDEKL0tpZHMgWyA0IDAgUiBdCj4+CmVu"
+    b"ZG9iagozIDAgb2JqCjw8Ci9UeXBlIC9DYXRhbG9nCi9QYWdlcyAyIDAgUgo+PgplbmRvYmoK"
+    b"NCAwIG9iago8PAovVHlwZSAvUGFnZQovUmVzb3VyY2VzIDw8Ci9Gb250IDw8Ci9GMSA8PAov"
+    b"VHlwZSAvRm9udAovU3VidHlwZSAvVHlwZTEKL0Jhc2VGb250IC9IZWx2ZXRpY2EKPj4KPj4K"
+    b"Pj4KL01lZGlhQm94IFsgMC4wIDAuMCAyMDAgMjAwIF0KL1BhcmVudCAyIDAgUgovQ29udGVu"
+    b"dHMgNSAwIFIKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL0xlbmd0aCAzMgo+PgpzdHJlYW0KQlQg"
+    b"L0YxIDEyIFRmIChzbW9rZSBjaGVjaykgVGogRVQKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAg"
+    b"NgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMTUgMDAwMDAgbiAKMDAwMDAwMDA1NCAw"
+    b"MDAwMCBuIAowMDAwMDAwMTEzIDAwMDAwIG4gCjAwMDAwMDAxNjIgMDAwMDAgbiAKMDAwMDAw"
+    b"MDM0MyAwMDAwMCBuIAp0cmFpbGVyCjw8Ci9TaXplIDYKL1Jvb3QgMyAwIFIKL0luZm8gMSAw"
+    b"IFIKPj4Kc3RhcnR4cmVmCjQyNQolJUVPRgo="
 )
-page[NameObject("/Resources")] = DictionaryObject(
-    {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
-)
-page[NameObject("/Contents")] = writer._add_object(stream)
-output = BytesIO()
-writer.write(output)
-assert extract_text(output.getvalue(), "application/pdf").strip() == "smoke check"
+assert extract_text(pdf, "application/pdf").strip() == "smoke check"
 
 word = BytesIO()
 with ZipFile(word, "w") as archive:

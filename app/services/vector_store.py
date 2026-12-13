@@ -1,5 +1,6 @@
 """Qdrant stores vectors and authorization snapshots. Content stays in SQL."""
 
+from collections.abc import Callable
 from functools import lru_cache
 from threading import Lock
 
@@ -124,7 +125,12 @@ class VectorStore:
             self._ready = True
 
     def upsert_document(
-        self, doc: Document, chunks: list[DocumentChunk], encoder: Embeddings
+        self,
+        doc: Document,
+        chunks: list[DocumentChunk],
+        encoder: Embeddings,
+        *,
+        heartbeat: Callable[[], None] | None = None,
     ) -> None:
         if (
             not doc.tenant_id
@@ -154,6 +160,8 @@ class VectorStore:
                 for c in chunks[start : start + 64]
             ]
             self.client.upsert(self.collection, points, wait=True)
+            if heartbeat:
+                heartbeat()
 
     def publish_document(self, doc: Document) -> None:
         """Publish only after all batches succeeded. SQL must also commit ready."""

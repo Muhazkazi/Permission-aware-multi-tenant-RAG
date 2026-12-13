@@ -2,8 +2,7 @@
 
 import os
 from contextlib import ExitStack
-from hashlib import sha256
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,6 +13,7 @@ from app.core.principal import AuthenticatedPrincipal
 from app.core.upload_events import correlation_id, upload_event
 from app.db.models import AdminAuditLog, Document
 from app.schemas.documents import DocumentResponse
+from app.services import quota
 from app.services.document_service import create_document_metadata
 from app.services.private_storage import tenant_directory
 
@@ -28,9 +28,11 @@ def queue_upload(
     classification: Classification = Classification.CONFIDENTIAL,
 ) -> DocumentResponse:
     tenant_id = principal.tenant_id
-    namespace = sha256(tenant_id.encode()).hexdigest()
-    leaf = uuid4().hex
-    key = f"{namespace}/{leaf}"
+    operation = str(UUID(correlation_id.get()))
+    item = quota.locked(session, tenant_id, operation)
+    quota.check(item, 1, "receiving")
+    key = item.storage_key
+    namespace, leaf = key.split("/")
     path = settings.upload_dir / key
     created_file = False
     committing = False
@@ -43,9 +45,7 @@ def queue_upload(
             name=name,
             content_type=media_type,
             storage_key=key,
-            upload_id=str(
-                UUID(correlation_id.get()) if correlation_id.get() else uuid4()
-            ),
+            upload_id=operation,
             classification=classification,
         )
         session.add(
@@ -75,6 +75,9 @@ def queue_upload(
             output.flush()
             os.fsync(output.fileno())
         stage = "commit"
+        quota.check(item, 1, "receiving")
+        item.state = "queued"
+        item.expires = None
         committing = True
         session.commit()
         return response

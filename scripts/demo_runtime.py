@@ -61,6 +61,17 @@ def local_runtime(*, store: VectorStore | None = None):
             resources.enter_context(
                 patch("app.services.auth_limits.backend", return_value=FakeRedis())
             )
+            # Only the disposable synthetic TXT fixture runs without containers.
+            # Staging and the deployed worker always require both real sockets.
+            resources.enter_context(
+                patch("app.services.extraction._scan", return_value=None)
+            )
+            resources.enter_context(
+                patch(
+                    "app.services.extraction._parse",
+                    side_effect=lambda kind, data: data if kind == b"T" else b"",
+                )
+            )
             get_settings.cache_clear()
             from app.main import app
 

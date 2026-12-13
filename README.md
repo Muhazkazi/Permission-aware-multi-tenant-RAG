@@ -232,12 +232,8 @@ There is no global web endpoint. Keep small-sample counts internal.
 
 ## Limitations & Production Roadmap
 
-- PDF extraction runs with the document worker's filesystem privileges. Isolate the parser
-  in a non-root, network-disabled worker with bounded IPC, resource limits and
-  no database credentials or original-file mount before accepting untrusted PDFs.
-- Upload concurrency is bounded per process. Shared tenant storage quotas and
-  replica-wide admission need transactional reservations, expiry, reconciliation
-  and capacity alerts. Both designs are detailed under capacity planning below.
+- File processing requires the isolated scanner and parser. Keep signatures
+  fresh, monitor disk pressure and size the single parser against your workload.
 - These results cover the specified corpus and access matrix. Production
   latency, larger tenant allowlists and external generation need separate evaluation.
 - Authorization reflects the second SQL snapshot. A grant revoked after that
@@ -247,7 +243,7 @@ There is no global web endpoint. Keep small-sample counts internal.
 ## Prerequisites
 
 - Python 3.11 or newer
-- Docker Desktop (optional, for containers)
+- Docker Desktop in Linux container mode for file processing
 
 ## Local setup (PowerShell)
 
@@ -264,10 +260,13 @@ alembic upgrade head
 uvicorn app.main:app --reload --no-proxy-headers
 ```
 
-The API is available at `http://127.0.0.1:8000`. In a second PowerShell
-window, activate the same environment and run `python -m app.worker` from
-the repository root. The API and worker must share the database, private
-upload directory, Qdrant collection and embedding settings.
+The API is available at `http://127.0.0.1:8000`. For uploads on Windows use
+the [full Compose setup](#docker). A native API and worker need the same private
+originals, SQL, Qdrant and embedding configuration. A native Linux worker also
+needs access to both isolated services' Unix sockets. There is no host parser.
+Do not start an unconnected worker against a live queue. The disposable offline
+evaluation and browser test harness substitute synthetic TXT responses and a
+clean scanner fixture. Staging uses the real services.
 
 ## Health check
 
@@ -470,7 +469,7 @@ and a 384 MiB address-space ceiling on Linux. Encrypted and image-only PDFs are
 rejected. Extraction follows the PDF text layer's order and joins pages with a
 newline. OCR and visual layout reconstruction are outside this phase.
 
-DOCX uses a separate subprocess with the same timeout and Linux memory cap.
+DOCX uses the isolated parser with the same timeout and Linux memory cap.
 It reads main-document paragraphs, table text and heading styles. It ignores
 linked resources, headers, footers and images. It rejects encrypted entries,
 macros, duplicate or unsafe names, DTDs and oversized archives. Limits include
@@ -487,7 +486,7 @@ the worker checks the 4,096-window and 8 MiB UTF-8 budgets. The estimate
 charges four bytes per character, including overlap. Each new
 chunk stores its ordered index, text, SHA-256 of its UTF-8 bytes, and the count
 of whitespace-delimited tokens. A UUID links each SQL chunk to its Qdrant point.
-The separate worker performs extraction, chunking and indexing. Invalid text,
+The worker requests scanning and extraction before chunking and indexing. Invalid text,
 malformed or encrypted files and extraction or chunk limit errors result in
 `failed` and cleanup. Submit a corrected file as a new upload.
 
@@ -498,7 +497,8 @@ malformed or encrypted files and extraction or chunk limit errors result in
 | 415 | Unsupported extension or mismatched media type |
 | 422 | Invalid filename, classification or empty body |
 | 500 | Could not persist the queued upload |
-| 503 | Both upload slots in this API worker are busy |
+| 429 | Company storage, document, daily attempt or concurrent upload limit reached |
+| 503 | Global upload capacity or disk headroom unavailable |
 
 **Persistence and retries.** Each successful POST creates a separate document,
 including repeated bytes or filenames. The storage service creates an exclusive
@@ -506,9 +506,7 @@ opaque file in a tenant-specific directory, flushes it to disk, then commits the
 queued document and upload audit entry together. Ordinary
 write failures roll back and remove the new file. On a commit error the service
 checks the primary database before deleting the file. If the outcome cannot be
-verified, the file is retained. A crash before the initial SQL commit can leave
-an orphan original. Reconcile storage with committed keys while uploads and
-workers are stopped.
+verified, the file is retained. The reconciler can reclaim an expired reservation and its private file.
 
 The worker polls SQL for due document rows. Each claim commits a unique token
 and a two-minute lease. A worker checks the token under the document lock
@@ -521,9 +519,8 @@ expiry, including when a prior attempt already removed a file or vectors.
 Restrict the storage directory, database and backups to the service account and
 authorized operators. On Windows configure filesystem ACLs on the private
 directory. Chunk text and originals are stored as plaintext at the application
-layer. The PDF and DOCX subprocesses share the host's security boundary.
-The Linux memory cap does not apply on Windows. Per-tenant storage quotas and
-malware scanning are outside this phase.
+layer. The scanner and parser receive a bounded byte stream over separate
+sockets. Neither service mounts the original files.
 
 ## Vector indexing and search
 
@@ -692,8 +689,8 @@ to confidential applies to the next request even while sync is pending.
 
 Run `.\scripts\verify-image.ps1` from PowerShell with Docker Desktop in Linux
 container mode. This builds from scratch under a generated tag, runs the
-installed wheel outside the source tree with no network, no credentials or
-volume mounts, a read-only root filesystem and temporary scratch space, then
+installed wheel outside the source tree with no network or credentials, two
+private IPC mounts, a read-only root filesystem and temporary scratch space, then
 removes the verification image. It checks dependencies, route registration,
 Alembic revision discovery, actual PDF extraction and Linux storage safeguards.
 The procedure uses the project's dependency ranges; repeat builds can resolve
@@ -719,61 +716,118 @@ Use these IDs to correlate rejection, database, rollback, reconciliation and
 cleanup events. Treat failed reconciliation or cleanup as a reason to compare
 storage and committed database keys before removing any file.
 
-### Restricted PDF worker design (pending)
+### Restricted PDF worker design
 
-The current PDF subprocess shares the API's filesystem privileges. Before accepting
-untrusted tenants, split parsing into a dedicated image containing only the
-parser and a small supervisor. Implement a length-prefixed protocol over a Unix
-domain socket in a dedicated IPC volume shared with the API. Give only the API
-and supervisor access to the socket. Use network_mode: none and pass no database
-URL, JWT secret, original-files mount, API source tree or Docker socket.
-Run under a dedicated non-root UID with dropped capabilities, no-new-privileges,
-a read-only root filesystem and bounded tmpfs. Start validation with one parser
-at a time, one CPU, 512 MiB container memory and 16 PIDs; load-test these limits.
-The supervisor should close listening descriptors in each parser, preserve the
-200-page and 15-second limits, and reap the parser process group on timeout or
-disconnect. Bound request bytes on both peers and bound response bytes before
-allocation (4 MB for one million Unicode characters). Return UTF-8 text or a
-fixed error code. The API must validate length, encoding and character limits
-again before persistence. Test missing workers, truncated frames, resource
-limits and stale sockets offline; fail closed with no local-parser fallback.
+Compose starts a single-flight parser for TXT, PDF and DOCX and a separate
+ClamAV daemon. Both run offline as non-root users with read-only root filesystems,
+limited scratch space, all capabilities dropped and no privilege escalation.
+Neither receives application secrets, source, a Docker socket or an originals
+mount. Only the trusted ingestion worker mounts both IPC volumes, read-only.
+It scans the exact bytes with clamd INSTREAM and requires a complete clean
+reply. Detections, scanner errors, broken connections and scan timeouts fail
+the job before extraction. Failed uploads remain unavailable for retrieval.
 
-### Shared admission and quota design (pending)
+The parser has one CPU, 512 MiB RAM and 16 PIDs. A request consists of one
+type byte (`T`, `P`, `W`), a four-byte unsigned big-endian length and at most
+32 MiB. Replies use a four-byte length and UTF-8 text. Zero means failure.
+The supervisor enforces a 15-second child deadline and kills the process
+group on disconnect, timeout or invalid output. Both peers cap the reply
+at 4,000,000 bytes and one million characters. The worker rechecks text
+quality before chunking. Custom worker installations use `PARSER_SOCKET`
+and `CLAMAV_SOCKET`. Keep both sockets private.
 
-The two upload slots protect one API process. For replica-wide limits, first
-define a charge in bytes for originals plus the UTF-8 bytes of every persisted
-chunk, including overlap. Physical InnoDB and index overhead require separate
-monitoring. Introduce MySQL global and tenant counters plus durable reservations
-keyed by random operation ID, with a lease generation, expiry and state.
+ClamAV uses the signature databases bundled in the full 1.4 image. It has
+no network updater and rejects databases older than 14 days at startup.
+Refresh at least weekly and after signature advisories. Check the reported
+database date before restarting ingestion. Allow 3 GiB for the scanner.
 
-1. Before reading the body, atomically reserve one global slot, one tenant slot
-   and a conservative byte budget in a short transaction. Lock global then
-   tenant counters consistently, check limits under lock, and reject on failure.
-   Allocate counter rows on demand. Give reservation updates unique operation
-   IDs so retries cannot double-charge.
-2. Stream within the reservation. Heartbeat during processing. At final commit
-   lock and verify the reservation generation and expiry, convert reserved bytes
-   to actual usage, release slots and commit document and chunks together.
-3. Release a confirmed failed reservation once. Fence expired workers before
-   reclaiming slots. Keep uncertain storage charged until a reconciler checks
-   the authoritative primary and the private file; lost acknowledgements,
-   retries and cleanup failures must converge without double refunds. Include
-   existing originals/chunks in usage before enabling enforcement.
-4. Measure filesystem free bytes/inodes, MySQL tablespace and binlog growth,
-   free database disk, reservation age, rejected admissions and cleanup failures.
-   Set warning/critical thresholds and projected time-to-full alerts for each
-   backing device. Reserve headroom and stop admission before critical capacity.
-   Validate concurrent reservations, worker death, failover, partial storage
-   cleanup and reconciliation against disposable MySQL before rollout.
+```powershell
+docker compose build --pull scanner
+docker compose run --rm --no-deps --entrypoint clamd scanner -V
+docker compose up -d --wait --force-recreate scanner
+```
+
+### Shared admission and quota design
+
+Use identical operator settings on all replicas. Company admins can view
+their own usage and limits under **Security → Company usage** or via
+`GET /admin/usage`. Their report contains aggregate counts and byte totals.
+Storage counts originals plus all persisted UTF-8 chunk bytes, including
+overlap. Disk overhead and vector storage need separate capacity planning.
+
+| Setting | Default | Scope |
+|---|---:|---|
+| `GLOBAL_UPLOAD_SLOTS` | 16 | All concurrent uploads, including queued work |
+| `TENANT_UPLOAD_SLOTS` | 4 | Concurrent uploads in one company |
+| `TENANT_STORAGE_BYTES` | 10737418240 | Used plus reserved logical storage |
+| `TENANT_DOCUMENT_LIMIT` | 10000 | Documents including metadata-only records and pending work |
+| `TENANT_DAILY_UPLOADS` | 1000 | Admitted uploads per UTC day |
+| `TENANT_DAILY_QUERIES` | 100000 | Combined search and RAG requests per UTC day |
+| `STORAGE_HEADROOM_BYTES` | 268435456 | Minimum free space after reserving capacity |
+| `STORAGE_HEADROOM_INODES` | 1024 | Minimum free inodes on reporting filesystems |
+
+Set `QUOTA_OVERRIDES` to a JSON object keyed by company UUID to change any
+of the five company limits. For example, in a private environment file use
+`QUOTA_OVERRIDES='{"<company-uuid>":{"tenant_daily_queries":500}}'`.
+Daily attempts count even when later processing fails. Internal retries of
+one operation consume no additional daily attempt. Each new POST is a new
+operation. Admission reserves the full maximum original plus 8 MiB for
+chunk output before reading the body. A company needs at least that much
+unallocated quota to accept another upload.
+
+The primary database serializes global then company counters. A random
+document UUID identifies the durable reservation. Receiving leases last
+two minutes and are renewed during streaming. A queued upload transfers
+ownership to the durable job. Workers fence old generations, renew leases
+during processing and convert reserved to actual usage in the same
+transaction as publication. Deletion and failure keep the charge until
+cleanup succeeds. A worker periodically checks expired receiving operations
+against the primary and private storage. Uncertain cleanup retains the charge.
+On upgrade, accounting initializes from existing files and SQL chunks under
+lock. Pending legacy uploads also count against global capacity. Keep the
+original volume mounted throughout migration and first use.
+
+#### Reconciliation and capacity
+
+Run against the writable primary with the normal service volumes. The first
+command reports counts only. Review the report and confirm that SQL, the
+originals mount and the published collection belong to the same deployment
+before using the second command.
+
+```powershell
+docker compose run --rm --no-deps api python -m scripts.reconcile
+docker compose run --rm --no-deps api python -m scripts.reconcile --apply
+```
+
+Apply rechecks expired receipts and removes unreferenced regular files with
+generated keys in known company directories and orphan points in the active
+collection. It preserves active reservations, pending jobs, registered chunks,
+private reindex builds, retired collections and audit history. Unknown
+namespaces, unexpected names and missing live originals need operator review.
+A failed run can be repeated. Restore the primary and verify volume ownership
+before retrying after a failover.
+
+The MySQL health check writes aggregate free bytes, free inodes, tablespace
+and binlog sizes into a dedicated read-only client mount. Compose requires a
+sample no older than 60 seconds for upload admission. Outside Compose set
+`DB_CAPACITY_PATH` to the equivalent sample from `scripts/mysql_capacity.sh`
+or monitor database storage independently. Upload admission stops at the
+configured headroom. The worker samples between jobs every 30 seconds and
+logs `storage_capacity` with growth, oldest outstanding reservation age and
+projected seconds to full using the last two samples. Route warnings (twice
+the reserve, under seven days, or reservations older than five minutes)
+and errors (at reserve or under one day) to operators. Count rejected
+`admission` and failed `cleanup` events and `query_admission_rejected` across
+replicas. Monitor physical Qdrant storage separately.
 
 ## Docker
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
-docker compose build api worker
+docker compose build api worker parser scanner
 docker compose up -d --wait mysql redis qdrant
-docker compose run --rm --no-deps api alembic upgrade 20261213_0014
+docker compose run --rm --no-deps api alembic upgrade 20261213_0015
 docker compose up -d api worker
 ```
 
@@ -808,12 +862,15 @@ Revision `20261213_0013` adds the vector collection pointer and resumable build
 checkpoints. Downgrade is blocked once a build starts.
 Revision `20261213_0014` blocks external AI by default for every company and
 adds append-only usage records. Downgrade is blocked to preserve this history.
+Revision `20261213_0015` adds quota counters and reservations. Stop all old
+API and worker processes first. Downgrade is blocked to protect outstanding
+leases and storage charges.
 
 ```powershell
-docker compose build api worker
+docker compose build api worker parser scanner
 docker compose stop api worker
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261213_0014
+docker compose run --rm --no-deps api alembic upgrade 20261213_0015
 docker compose up -d --no-build --force-recreate api worker
 ```
 

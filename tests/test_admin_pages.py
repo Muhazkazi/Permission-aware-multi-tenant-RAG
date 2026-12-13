@@ -34,6 +34,7 @@ from tests.test_retrieval import authorized as authorized
     "method,path",
     [
         ("GET", "/admin/overview"),
+        ("GET", "/admin/usage"),
         ("GET", "/admin/security"),
         ("PATCH", "/admin/security"),
         ("GET", "/admin/activity"),
@@ -74,7 +75,7 @@ def test_report_authorization(method, path, authorized, admin, sessions, credent
     else:
         assert result.status_code == 200
         assert uid not in result.text and tid not in result.text
-        if path.endswith("overview"):
+        if path.endswith("overview") or path.endswith("usage"):
             assert result.json()["documents"] == 0
         else:
             assert result.json()["items"] == []

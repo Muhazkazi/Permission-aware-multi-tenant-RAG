@@ -297,6 +297,7 @@ function actionName(code: string) {
   const labels: Record<string, string> = {
     "ai.external.allow": "Allowed external AI",
     "ai.external.block": "Blocked external AI",
+    "quota.view": "Viewed company usage",
     "ai.usage.view": "Viewed AI usage",
     "login.success": "Signed in",
     "session.refresh": "Refreshed session",
@@ -409,6 +410,7 @@ export function AdminActivity() {
 }
 
 export function Security() {
+  const quota = useReport<Schema["QuotaReport"]>("/admin/usage");
   const ai = useReport<Schema["AIReport"]>("/admin/ai");
   const [kind, setKind] = useState("all");
   const [page, setPage] = useState(1);
@@ -458,6 +460,44 @@ export function Security() {
                   {required ? "Make optional" : "Require for admins"}
                 </Button>
               </section>
+              <Results query={quota}>
+                {(q) => (
+                  <section className="bg-surface border rounded-card p-5">
+                    <h3>Company usage</h3>
+                    <p className="text-muted mt-1">
+                      Daily limits reset at midnight UTC. Reserved storage
+                      includes uploads awaiting processing.
+                    </p>
+                    <dl className="grid gap-4 sm:grid-cols-2 mt-4">
+                      {[
+                        [
+                          "Storage (bytes)",
+                          q.used_bytes + q.reserved_bytes,
+                          q.storage_limit,
+                        ],
+                        ["Documents", q.documents, q.document_limit],
+                        [
+                          "Uploads in progress",
+                          q.active_uploads,
+                          q.upload_slots,
+                        ],
+                        ["Uploads today", q.uploads_today, q.upload_limit],
+                        ["Queries today", q.queries_today, q.query_limit],
+                      ].map(([label, used, limit]) => (
+                        <div key={label} className="min-w-0">
+                          <dt className="text-muted">{label}</dt>
+                          <dd className="break-words tabular-nums">
+                            {used.toLocaleString()} of {limit.toLocaleString()}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <p className="text-muted mt-3">
+                      {q.reserved_bytes.toLocaleString()} bytes reserved
+                    </p>
+                  </section>
+                )}
+              </Results>
               <Results query={ai}>
                 {(usage) => {
                   const allowed = usage.allow_external_ai;
@@ -473,7 +513,9 @@ export function Security() {
                           All time · {usage.requests.toLocaleString()}{" "}
                           {usage.requests === 1 ? "question" : "questions"} ·{" "}
                           {usage.external_attempts.toLocaleString()} external{" "}
-                          {usage.external_attempts === 1 ? "attempt" : "attempts"}
+                          {usage.external_attempts === 1
+                            ? "attempt"
+                            : "attempts"}
                         </p>
                         <p className="text-muted text-sm">
                           {usage.prompt_tokens.toLocaleString()} input{" "}

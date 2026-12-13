@@ -13,6 +13,7 @@ from app.db.models.document import DocumentStatus
 from app.schemas.document_management import BrowseDocuments, DocumentPage, DocumentRow
 from app.schemas.documents import DocumentResponse
 from app.services.auth_sessions import now
+from app.services.quota import metadata
 
 
 class DocumentServiceError(RuntimeError):
@@ -36,8 +37,12 @@ def create_document_metadata(
     """Stage metadata in the caller's transaction and load database defaults."""
 
     _validate_principal_scope(principal)
+    operation = upload_id or str(uuid4())
+    key = storage_key or f"pending/{uuid4()}"
+    if not upload_id:
+        metadata(session, principal.tenant_id, operation, key)
     document = Document(
-        id=upload_id,
+        id=operation,
         status=DocumentStatus.QUEUED if upload_id else DocumentStatus.READY,
         work_at=now() if upload_id else None,
         tenant_id=principal.tenant_id,
@@ -45,7 +50,7 @@ def create_document_metadata(
         name=name,
         classification=classification,
         content_type=content_type,
-        storage_key=storage_key or f"pending/{uuid4()}",
+        storage_key=key,
     )
     session.add(document)
     session.flush()

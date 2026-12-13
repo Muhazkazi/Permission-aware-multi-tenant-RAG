@@ -1,14 +1,14 @@
 """SQL-backed ingestion and cleanup. Only the current claim can publish a job."""
 
+from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import timedelta
 from hashlib import sha256
 from uuid import uuid4
 
 from sqlalchemy import delete, false, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.upload_events import correlation_id, upload_event
 from app.db.models import (
     AdminAuditLog,
@@ -20,6 +20,7 @@ from app.db.models import (
     Tenant,
 )
 from app.db.models.document import DocumentStatus as Status
+from app.services import quota
 from app.services.auth_sessions import now
 from app.services.chunking import chunk_text
 from app.services.document_acl import locked_document
@@ -38,9 +39,10 @@ class Job:
     storage_key: str
     media_type: str | None
     recovering: bool
+    generation: int
 
 
-def claim(db: Session) -> Job | None:
+def claim(db: Session, settings: Settings | None = None) -> Job | None:
     """Serialize short claims. Expired processing jobs can be reclaimed after death."""
     if db.get_bind().dialect.name == "sqlite":
         # Acquire SQLite's writer lock before selecting a due job.
@@ -54,12 +56,20 @@ def claim(db: Session) -> Job | None:
     )
     if doc is None:
         return None
+    quota.counters(db, doc.tenant_id, settings or get_settings())
+    item = quota.locked(db, doc.tenant_id, doc.id)
+    item.generation += 1
     recovering = doc.status == Status.PROCESSING
     if doc.status == Status.QUEUED:
         doc.status = Status.PROCESSING
         _record(db, doc, "document.processing")
     doc.work_token = str(uuid4())
-    doc.work_at = now() + timedelta(minutes=2)
+    doc.work_at = now() + quota.LEASE
+    if doc.status == Status.PROCESSING:
+        if item.state not in ("queued", "processing"):
+            raise ValueError("Invalid ingestion state.")
+        item.state = "processing"
+        item.expires = doc.work_at
     return Job(
         doc.tenant_id,
         doc.id,
@@ -68,6 +78,7 @@ def claim(db: Session) -> Job | None:
         doc.storage_key,
         doc.content_type,
         recovering,
+        item.generation,
     )
 
 
@@ -78,7 +89,7 @@ def _current(db: Session, job: Job) -> Document | None:
         select(Tenant.id).where(Tenant.id == job.tenant_id).with_for_update(read=True)
     ).one()
     doc = locked_document(db, job.tenant_id, job.document_id)
-    if doc.work_token != job.token:
+    if doc.work_token != job.token or not doc.work_at or doc.work_at <= now():
         return None  # Deleted during extraction or claimed by another worker.
     return doc
 
@@ -112,6 +123,13 @@ def _ingest(
         parts = chunk_text(text, settings.chunk_size, settings.chunk_overlap)
         if not parts:
             raise ValueError("No chunks.")
+        with sessions.begin() as db:
+            doc = _current(db, job)
+            if doc is None:
+                return
+            item = quota.locked(db, job.tenant_id, job.document_id)
+            quota.check(item, job.generation, "processing")
+            item.expires = doc.work_at = now() + quota.LEASE
         stage = "indexing"
         with sessions.begin() as db:
             doc = _current(db, job)
@@ -138,9 +156,26 @@ def _ingest(
             ]
             db.add_all(chunks)
             db.flush()
-            target.upsert_document(doc, chunks, target.encoder(encoder))
+
+            def heartbeat():
+                # The document lock fences recovery through this transaction.
+                # Refresh the durable reservation outside it for long batches.
+                if doc.work_at - now() < quota.LEASE / 2:
+                    # SQLite cannot run a second writer during indexing.
+                    separate = db.get_bind().dialect.name == "mysql"
+                    with sessions.begin() if separate else nullcontext(db) as renewal:
+                        item = quota.locked(renewal, job.tenant_id, job.document_id)
+                        quota.check(item, job.generation, "processing")
+                        doc.work_at = item.expires = now() + quota.LEASE
+                        renewal.flush()
+
+            target.upsert_document(
+                doc, chunks, target.encoder(encoder), heartbeat=heartbeat
+            )
             target.publish_document(doc)
             stage = "commit"
+            actual = len(raw) + sum(len(part.encode()) for part in parts)
+            quota.settle_job(db, job, settings, actual)
             doc.status = Status.READY
             doc.acl_sync_pending = False
             doc.work_at = doc.work_token = None
@@ -189,6 +224,7 @@ def _cleanup(sessions: sessionmaker, job: Job, settings: Settings, store: Vector
                     )
                 doc.metadata_json = None
             doc.work_at = doc.work_token = None
+            quota.settle_job(db, job, settings)
             _record(db, doc, "document.cleanup")
     except Exception:
         # The committed lease is still due for retry. Both external operations
@@ -201,7 +237,7 @@ def run_once(
 ) -> bool:
     """Process at most one due job with its own sessions, never request state."""
     with sessions.begin() as db:
-        job = claim(db)
+        job = claim(db, settings)
     if job is None:
         return False
     token = correlation_id.set(job.document_id.replace("-", ""))

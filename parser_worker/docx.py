@@ -1,7 +1,6 @@
 """Read only the main Word document in a bounded, isolated subprocess."""
 
 import re
-import sys
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
@@ -78,15 +77,3 @@ def extract(data: bytes) -> str:
                     paragraphs.append(prefix + text)
                 element.clear()
         return "\n\n".join(paragraphs)
-
-
-if __name__ == "__main__":
-    if sys.platform.startswith("linux"):
-        import resource
-
-        memory = 384 * 1024**2
-        resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
-    try:
-        sys.stdout.buffer.write(extract(sys.stdin.buffer.read()).encode("utf-8"))
-    except Exception:
-        sys.exit(1)

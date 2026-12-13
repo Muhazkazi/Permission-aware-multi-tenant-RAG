@@ -92,6 +92,8 @@ def test_all_application_models_are_registered_with_metadata() -> None:
     assert set(Base.metadata.tables) == {
         "admin_audit_logs",
         "ai_usage_logs",
+        "quota_counters",
+        "upload_reservations",
         "security_alerts",
         "feedback",
         "login_sessions",
@@ -181,6 +183,8 @@ def test_indexes_and_security_columns_are_present() -> None:
 
     for table_name in {
         "ai_usage_logs",
+        "quota_counters",
+        "upload_reservations",
         "document_chunks",
         "document_permissions",
         "document_user_permissions",

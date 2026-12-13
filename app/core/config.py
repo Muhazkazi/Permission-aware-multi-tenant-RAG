@@ -7,13 +7,22 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.services.chunking import validate_windows
 
 SUPPORTED_JWT_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
 MINIMUM_JWT_SECRET_LENGTH = 32
+
+
+LimitName = Literal[
+    "tenant_storage_bytes",
+    "tenant_document_limit",
+    "tenant_daily_queries",
+    "tenant_daily_uploads",
+    "tenant_upload_slots",
+]
 
 
 class Settings(BaseSettings):
@@ -26,6 +35,20 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     upload_dir: Path = Path.home() / ".permission-aware-rag" / "uploads"
     max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1, le=32 * 1024 * 1024)
+    parser_socket: Path = Path("/run/parser/parse.sock")
+    clamav_socket: Path = Path("/run/scanner/clamd.sock")
+    global_upload_slots: int = Field(16, ge=1)
+    tenant_upload_slots: int = Field(4, ge=1)
+    tenant_storage_bytes: int = Field(10 * 1024**3, ge=1)
+    tenant_document_limit: int = Field(10000, ge=1)
+    tenant_daily_uploads: int = Field(1000, ge=1)
+    tenant_daily_queries: int = Field(100000, ge=1)
+    quota_overrides: dict[str, dict[LimitName, PositiveInt]] = Field(
+        default_factory=dict
+    )
+    db_capacity_path: Path | None = None
+    storage_headroom_bytes: int = Field(256 * 1024**2, ge=1)
+    storage_headroom_inodes: int = Field(1024, ge=1)
     chunk_size: int = Field(default=1000, ge=1, le=8192)
     chunk_overlap: int = Field(default=100, ge=0)
 
@@ -108,6 +131,10 @@ class Settings(BaseSettings):
                     "Production requires HTTPS PUBLIC_ORIGIN and MFA_ENCRYPTION_KEY."
                 )
         return self
+
+    def company_limits(self, tenant_id: str) -> "Settings":
+        changes = self.quota_overrides.get(tenant_id)
+        return self.model_copy(update=changes) if changes else self
 
     def require_jwt_secret(self) -> str:
         """Return a validated JWT secret for security-sensitive operations."""

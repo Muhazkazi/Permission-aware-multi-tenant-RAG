@@ -13,6 +13,7 @@ from app.schemas.rag import Citation, RagRequest, RagResponse
 from app.services.embeddings import Embeddings, get_embeddings
 from app.services.generation import generate_answer
 from app.services.llm import HttpProvider, LocalProvider, Provider, get_provider
+from app.services.quota import charge_query
 from app.services.retrieval import RetrievalError, retrieve
 from app.services.vector_store import VectorStore, get_vector_store
 
@@ -33,6 +34,7 @@ def query(
 ) -> RagResponse | StreamingResponse:
     """Accept application/x-ndjson for progress after audited retrieval."""
     start = perf_counter()
+    charge_query(session, principal.tenant_id)
     if isinstance(provider, HttpProvider) and not principal.tenant.allow_external_ai:
         provider = LocalProvider()
     try:

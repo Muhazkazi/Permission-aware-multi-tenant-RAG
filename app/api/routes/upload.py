@@ -2,10 +2,10 @@
 
 import asyncio
 from pathlib import PureWindowsPath
-from threading import BoundedSemaphore
+from time import monotonic
 from typing import Annotated, Literal
 from urllib.parse import unquote
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,7 +20,8 @@ from app.core.principal import AuthenticatedPrincipal
 from app.core.upload_events import correlation_id, upload_event
 from app.db.session import get_db_session
 from app.schemas.documents import DocumentResponse
-from app.services.docx_worker import DOCX
+from app.services import quota
+from app.services.extraction import DOCX
 from app.services.upload import queue_upload
 
 
@@ -61,7 +62,6 @@ class UploadRoute(APIRoute):
 
 router = APIRouter(prefix="/documents", tags=["documents"], route_class=UploadRoute)
 _MEDIA = {".txt": "text/plain", ".pdf": "application/pdf", ".docx": DOCX}
-_slots = BoundedSemaphore(2)
 
 
 @router.post(
@@ -104,10 +104,33 @@ async def upload_document(
     media = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if media != _MEDIA.get(filename.suffix.lower()):
         raise HTTPException(415, "Expected a matching DOCX, PDF or TXT file type.")
-    if not _slots.acquire(blocking=False):
-        raise HTTPException(
-            503, "Upload capacity reached.", headers={"Retry-After": "1"}
-        )
+    tid = principal.tenant_id
+    operation = str(UUID(correlation_id.get()))
+
+    def admit():
+        # End the authentication read snapshot before locking counters.
+        if session.in_transaction():
+            session.get_transaction().commit()
+        with session.begin():
+            quota.reserve(session, tid, operation, settings)
+
+    def heartbeat():
+        with session.begin():
+            item = quota.locked(session, tid, operation)
+            quota.check(item, 1, "receiving")
+            item.expires = quota.now() + quota.LEASE
+
+    def cancel(untouched):
+        with Session(session.get_bind()) as cleanup, cleanup.begin():
+            quota.abandon(cleanup, tid, operation, settings, untouched=untouched)
+
+    try:
+        await run_in_threadpool(admit)
+    except Exception:
+        upload_event("admission", "rejected")
+        raise
+    untouched = True
+    last = monotonic()
     try:
         upload_event("admission", "accepted")
         data = bytearray()
@@ -117,11 +140,15 @@ async def upload_document(
                     if len(data) + len(part) > settings.max_upload_bytes:
                         raise HTTPException(413, "Upload exceeds the size limit.")
                     data.extend(part)
+                    if monotonic() - last > 20:
+                        await run_in_threadpool(heartbeat)
+                        last = monotonic()
         except TimeoutError:
             raise HTTPException(408, "Upload timed out.") from None
         if not data:
             raise HTTPException(422, "Empty file.")
         try:
+            untouched = False
             return await run_in_threadpool(
                 queue_upload,
                 session,
@@ -134,5 +161,9 @@ async def upload_document(
             )
         except Exception:
             raise HTTPException(500, "Could not store the document.") from None
-    finally:
-        _slots.release()
+    except BaseException:
+        try:
+            await run_in_threadpool(cancel, untouched)
+        except Exception:
+            upload_event("cleanup", "failed")
+        raise
