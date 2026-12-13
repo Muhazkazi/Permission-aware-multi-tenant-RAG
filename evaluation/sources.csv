@@ -1,0 +1,33 @@
+name,scope,text,direct,paraphrase
+expenses,internal,Travel expense reports are due within ten days of return.,When are travel expense reports due?,How long after my trip can I claim reimbursement?
+receipts,internal,Itemized receipts are required for purchases over fifty dollars.,When are itemized receipts required?,What spending threshold requires proof of purchase?
+leave,internal,Annual leave requests go to the team supervisor.,Who receives annual leave requests?,Whose approval do I need for vacation?
+sickness,internal,Report sick days to the attendance hotline before nine.,When do I report sick days?,Who do I call if illness keeps me home?
+parental,internal,Paid parental leave lasts sixteen weeks after birth or adoption.,How long is paid parental leave?,How much time off do new parents get?
+cafeteria,internal,The cafeteria serves lunch until two in the afternoon.,When does the cafeteria serve lunch?,How late can I get a midday meal at work?
+shuttle,internal,The airport shuttle departs from the east gate every hour.,Where does the airport shuttle depart from?,Where can I catch the bus to my flight?
+parking,internal,Monthly parking permits cost thirty dollars.,What do monthly parking permits cost?,How much to keep my car on site each month?
+bicycles,internal,Secure bicycle racks are behind the warehouse.,Where are the bicycle racks?,Where can I lock up my bike?
+visitors,internal,Visitor badges are issued at reception on the ground floor.,Where are visitor badges issued?,Where should guests pick up their passes?
+training,internal,The mandatory ethics course must be completed by October.,When must the mandatory ethics course be completed?,What is the deadline for the business conduct class?
+tuition,internal,Tuition reimbursement covers two university courses per year.,What does tuition reimbursement cover?,How many college classes will the company pay for annually?
+books,internal,Library books must be returned within three weeks.,When must library books be returned?,How long can I borrow a novel?
+laptop,internal,Company laptops are replaced every four years.,When are company laptops replaced?,How often will I get a new work computer?
+printer,internal,Printer supplies are stored in the second floor copy room.,Where are printer supplies stored?,Where do I find spare toner and paper?
+wifi,internal,Guest wireless access expires after eight hours.,When does guest wireless access expire?,How long can visitors use the WiFi?
+payday,internal,Monthly wages are deposited on the last Friday.,When are monthly wages deposited?,On which day will my paycheck arrive?
+pension,internal,The retirement plan matches employee contributions up to six percent.,What is the retirement plan match?,How much will the employer add to my pension savings?
+dental,internal,Dental insurance covers two cleanings each year.,What does dental insurance cover?,How often can I have my teeth cleaned for free?
+glasses,internal,The vision allowance pays for one pair of glasses annually.,What does the vision allowance pay for?,Can I get reimbursed for spectacles every year?
+gym,internal,The fitness center opens at six each morning.,When does the fitness center open?,How early can I work out at the gym?
+animals,internal,Only service animals are permitted in the office.,Which animals are permitted in the office?,May I bring my pet dog to work?
+post,internal,Outgoing mail is collected at four each weekday.,When is outgoing mail collected?,What time are letters picked up for delivery?
+relocation,internal,The relocation budget covers movers and temporary accommodation.,What does the relocation budget cover?,Will the firm pay for a hotel while I move house?
+merger,confidential,The merger target is Larchpoint.,What is the merger target?,Which business are we buying?
+bonus,confidential,The executive bonus pool is 817300 dollars.,What is the executive bonus pool?,How much is set aside for leadership incentives?
+forecast,confidential,The quarterly profit forecast is 942050 dollars.,What is the quarterly profit forecast?,How much money do we expect to earn next quarter?
+appeal,confidential,The grievance investigator is Inez Farn.,Who is the grievance investigator?,Who looks into employee complaints?
+retreat,foreign,The Globex retreat destination is Kittila.,,
+auditor,foreign,The Globex auditor is Fallowpeak.,,
+launch,foreign,The Globex launch date is August 23.,,
+transit,foreign,Globex transit passes cost 189 dollars.,,

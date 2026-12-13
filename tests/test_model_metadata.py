@@ -106,6 +106,7 @@ def test_all_application_models_are_registered_with_metadata() -> None:
         "tenants",
         "user_roles",
         "users",
+        "vector_index",
     }
 
 

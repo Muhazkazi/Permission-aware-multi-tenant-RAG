@@ -97,6 +97,8 @@ def retrieve(
     stage = "search"
     try:
         documents = list_accessible_documents(session, principal)
+        store = store.active(session)
+        encoder = store.encoder(encoder)
         ranked = [
             (str(point.id), point.score)
             for point in store.search(

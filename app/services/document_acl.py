@@ -64,7 +64,7 @@ def sync_committed_acl(
             if doc.status == DocumentStatus.DELETED:
                 return
             session.expire(doc, ["permissions", "user_permissions"])
-            store.sync_document_acl(doc)
+            store.active(session, writing=True).sync_document_acl(doc)
             doc.acl_sync_pending = False
     except Exception:
         raise AclSyncPending("ACL committed; vector sync needs retry.") from None

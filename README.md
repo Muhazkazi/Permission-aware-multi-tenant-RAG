@@ -535,12 +535,12 @@ and operators; direct database clients bypass the API. Local Python defaults to
 `http://127.0.0.1:6333`, Compose to `http://qdrant:6333`; override with
 `QDRANT_URL`. The default collection is `rag_chunks_v1` and uses 384-dimensional
 cosine vectors. `EMBEDDING_PROVIDER=local` uses reproducible lexical feature
-hashing without model downloads. For semantic embeddings, install `.[semantic]`
-(or set the Compose build argument via `EMBEDDING_EXTRAS=[semantic]`), provision
-model files readable by the API, set `EMBEDDING_PROVIDER=sentence-transformers`,
-`EMBEDDING_MODEL` to the local directory and `EMBEDDING_DIMENSION` to its output
-size. Use a new `QDRANT_COLLECTION_NAME` whenever changing provider or model,
-even when dimensions match. A mismatched collection size or metric fails closed.
+hashing without model downloads. To switch a populated installation to
+MiniLM, follow [offline provisioning and reindexing](evaluation/README.md).
+Keep the base collection name and provider in place. The SQL pointer selects
+the new collection and its encoder together. A mismatched size or metric
+fails closed. [Evaluation results](evaluation/README.md#measurements) cover
+recall, citations, refusals, latency and forbidden results.
 
 Existing rows migrate as ready. Search repairs missing lifecycle markers on
 legacy points only for authorized, SQL-ready documents. Missing vectors still
@@ -707,7 +707,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
 docker compose build api worker
 docker compose up -d --wait mysql redis qdrant
-docker compose run --rm --no-deps api alembic upgrade 20261213_0012
+docker compose run --rm --no-deps api alembic upgrade 20261213_0013
 docker compose up -d api worker
 ```
 
@@ -738,12 +738,14 @@ Revision `20261213_0011` adds append-only, tenant-scoped security alerts for
 dropped retrieval results. It retains historical audits and blocks downgrade.
 Revision `20261213_0012` adds feedback and a unique index to enforce request
 ownership. Downgrade is blocked while feedback exists.
+Revision `20261213_0013` adds the vector collection pointer and resumable build
+checkpoints. Downgrade is blocked once a build starts.
 
 ```powershell
 docker compose build api worker
 docker compose stop api worker
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261213_0012
+docker compose run --rm --no-deps api alembic upgrade 20261213_0013
 docker compose up -d --no-build --force-recreate api worker
 ```
 

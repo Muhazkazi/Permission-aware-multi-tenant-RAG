@@ -22,7 +22,7 @@ assert "site-packages" in Path(pdf_worker.__file__).parts
 os.chdir("/app")
 assert (
     ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
-    == "20261213_0012"
+    == "20261213_0013"
 )
 for module in (
     "app.worker",
@@ -30,6 +30,8 @@ for module in (
     "scripts.feedback_totals",
     "scripts.change_read_grant",
     "scripts.change_classification",
+    "scripts.reindex",
+    "scripts.provision_embeddings",
 ):
     subprocess.run([sys.executable, "-m", module, "--help"], check=True)
 subprocess.run([sys.executable, "-m", "pip", "check"], check=True)

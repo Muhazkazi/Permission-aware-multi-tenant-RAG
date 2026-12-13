@@ -5,13 +5,16 @@ from threading import Lock
 
 from qdrant_client import QdrantClient
 from qdrant_client import models as m
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.classification import Classification
 from app.core.config import get_settings
 from app.core.principal import AuthenticatedPrincipal
-from app.db.models import Document, DocumentChunk
+from app.db.models import Document, DocumentChunk, VectorIndex
 from app.db.models.document import DocumentStatus
-from app.services.embeddings import Embeddings
+from app.services import minilm
+from app.services.embeddings import Embeddings, semantic_embeddings
 
 
 def equals(key: str, value: str) -> m.FieldCondition:
@@ -49,18 +52,48 @@ def acl_payload(doc: Document) -> dict:
 
 
 class VectorStore:
-    def __init__(self, client: QdrantClient, collection: str, dimension: int):
+    def __init__(
+        self,
+        client: QdrantClient,
+        collection: str,
+        dimension: int,
+        *,
+        semantic: bool = False,
+    ):
         self.client = client
         self.collection = collection
         self.dimension = dimension
+        self.semantic = semantic
         self._lock = Lock()
         self._ready = False
+
+    def active(self, db: Session, *, writing: bool = False) -> "VectorStore":
+        """Pin one physical collection for the operation, even across a cutover."""
+        stmt = select(VectorIndex).where(VectorIndex.id == 1)
+        if writing:
+            # A locking read sees the latest pointer even on MySQL REPEATABLE READ.
+            stmt = stmt.with_for_update(read=True)
+        state = db.scalar(stmt.execution_options(populate_existing=True))
+        if state is None:
+            return self
+        if state.base != self.collection or state.revision != minilm.REVISION:
+            raise ValueError("Vector index configuration mismatch.")
+        return self._published(state.active) if state.active else self
+
+    @lru_cache(maxsize=8)
+    def _published(self, name: str) -> "VectorStore":
+        return VectorStore(self.client, name, minilm.DIMENSION, semantic=True)
+
+    def encoder(self, default: Embeddings) -> Embeddings:
+        return semantic_embeddings() if self.semantic else default
 
     def ensure_collection(self) -> None:
         with self._lock:
             if self._ready:
                 return
             if not self.client.collection_exists(self.collection):
+                if self.semantic:
+                    raise ValueError("Published vector collection missing.")
                 try:
                     self.client.create_collection(
                         self.collection,

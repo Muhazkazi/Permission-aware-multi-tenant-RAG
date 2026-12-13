@@ -333,6 +333,7 @@ def delete_role(scope: Management, rid: str, store: VectorStore):
     # A previously revoked grant may have committed in SQL but failed vector
     # sync. Repair those documents under the same lock used by grant writers.
     try:
+        store = store.active(scope.db, writing=True)
         for doc_id in store.documents_with_role(tid, rid):
             doc = scope.db.scalars(
                 select(Document)

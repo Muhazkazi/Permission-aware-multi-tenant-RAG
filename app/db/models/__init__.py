@@ -17,6 +17,7 @@ from app.db.models.session import LoginSession, RefreshCredential
 from app.db.models.tenant import Tenant
 from app.db.models.user import User
 from app.db.models.user_role import UserRole
+from app.db.models.vector_index import VectorIndex
 
 __all__ = [
     "AdminAuditLog",
@@ -35,4 +36,5 @@ __all__ = [
     "Tenant",
     "User",
     "UserRole",
+    "VectorIndex",
 ]

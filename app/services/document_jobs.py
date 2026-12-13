@@ -119,10 +119,11 @@ def _ingest(
                 return
             if not doc.tenant_id.strip():
                 raise ValueError("Missing tenant.")
+            target = store.active(db, writing=True)
             # The row lock serializes publication with deletion, ACL edits and
             # lease recovery. Never mix points from an interrupted earlier run.
             if job.recovering:
-                store.delete_document(doc.tenant_id, doc.id)
+                target.delete_document(doc.tenant_id, doc.id)
             chunks = [
                 DocumentChunk(
                     tenant_id=doc.tenant_id,
@@ -137,8 +138,8 @@ def _ingest(
             ]
             db.add_all(chunks)
             db.flush()
-            store.upsert_document(doc, chunks, encoder)
-            store.publish_document(doc)
+            target.upsert_document(doc, chunks, target.encoder(encoder))
+            target.publish_document(doc)
             stage = "commit"
             doc.status = Status.READY
             doc.acl_sync_pending = False
@@ -163,7 +164,7 @@ def _cleanup(sessions: sessionmaker, job: Job, settings: Settings, store: Vector
             doc = _current(db, job)
             if doc is None or doc.status not in (Status.DELETED, Status.FAILED):
                 return
-            store.delete_document(doc.tenant_id, doc.id)
+            store.active(db, writing=True).delete_document(doc.tenant_id, doc.id)
             remove_original(settings.upload_dir, doc.tenant_id, doc.storage_key)
             # Older append-only retrieval rows resolve IDs through this registry.
             db.execute(
