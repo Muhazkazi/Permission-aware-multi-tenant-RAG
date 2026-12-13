@@ -211,6 +211,12 @@ class VectorStore:
         query: list[float],
         limit: int,
     ):
+        scope = self.search_scope(principal, documents)
+        return self.dense(scope, query, limit) if scope else []
+
+    def search_scope(
+        self, principal: AuthenticatedPrincipal, documents: list[Document]
+    ) -> m.Filter | None:
         documents = [
             doc
             for doc in documents
@@ -218,7 +224,7 @@ class VectorStore:
             and doc.status == DocumentStatus.READY
         ]
         if not documents:
-            return []
+            return None
         self.ensure_collection()
         tenant = principal.tenant_id
         user_match = equals("allowed_users", principal.user.id)
@@ -280,7 +286,9 @@ class VectorStore:
                     selector,
                     wait=True,
                 )
-        scope = m.Filter(must=[*candidates, ready], should=access)
+        return m.Filter(must=[*candidates, ready], should=access)
+
+    def dense(self, scope: m.Filter, query: list[float], limit: int):
         return self.client.query_points(
             self.collection,
             query=query,

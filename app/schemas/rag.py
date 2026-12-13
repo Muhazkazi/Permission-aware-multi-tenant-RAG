@@ -20,6 +20,7 @@ class Citation(BaseModel):
 class CitedPassage(BaseModel):
     chunk_id: str
     quote: str
+    claim: str | None = None
 
 
 class RagResponse(BaseModel):

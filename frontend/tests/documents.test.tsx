@@ -50,6 +50,10 @@ test("PDF and text checks respect the server limit and reject mismatched media",
   const file = (name: string, type: string) =>
     new File(["example"], name, { type });
   expect(validateFile(file("guide.PDF", "application/pdf"), 7)).toBeUndefined();
+  const docx =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  expect(validateFile(file("guide.DOCX", docx), 7)).toBeUndefined();
+  expect(validateFile(file("guide.docx", "text/plain"), 7)).toMatch(/matching/);
   expect(validateFile(file("guide.txt", "text/plain"), 7)).toBeUndefined();
   expect(validateFile(file("guide.txt", "application/pdf"), 7)).toMatch(
     /matching/,

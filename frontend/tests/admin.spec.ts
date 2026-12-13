@@ -63,6 +63,8 @@ test("Non-admins receive HTTP 403 from every administration API", async ({
     ["GET", "/admin/roles/" + role.id],
     ["GET", "/admin/documents"],
     ["GET", "/admin/security"],
+    ["GET", "/admin/ai"],
+    ["PUT", "/admin/ai", { allow_external_ai: true }],
     ["GET", "/admin/activity"],
     ["GET", "/audit/documents/" + doc.document_id],
     ["GET", "/audit/documents/" + doc.document_id + "/export.csv"],
@@ -173,6 +175,12 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
     page.getByRole("table").getByText("Exported document activity"),
   ).toHaveCount(1);
   await visit(page, "Security");
+  for (const label of ["Allow external AI", "Block external AI"]) {
+    await button(page, label).click();
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+  }
+  await expect(button(page, "Allow external AI")).toBeVisible();
   await page.getByText("Dropped result", { exact: true }).waitFor();
   await shot("security");
   await page.getByLabel("Filter alerts").selectOption("login");

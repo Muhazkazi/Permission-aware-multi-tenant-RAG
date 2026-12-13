@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.db.models import RetrievalAuditLog, Role, User, UserRole
+from app.db.models import RetrievalAuditLog, Role, Tenant, User, UserRole
 from app.main import app
 from app.services.document_acl import AclSyncPending, change_read_grant
 from app.services.llm import (
@@ -230,7 +230,11 @@ def test_stream_keeps_verified_passage_order_and_rejects_partial_evidence(
 
 
 @pytest.mark.parametrize("forged", [True, False])
-def test_http_provider_accepts_only_verified_quotes(authorized, monkeypatch, forged):
+def test_http_provider_accepts_only_verified_quotes(
+    authorized, monkeypatch, forged, sessions, credentials
+):
+    with sessions.begin() as db:
+        db.get_one(Tenant, credentials["tenant_id"]).allow_external_ai = True
     doc = upload(authorized, "The launch code is blue.")
     model = HttpProvider(
         Settings(

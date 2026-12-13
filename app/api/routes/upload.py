@@ -20,6 +20,7 @@ from app.core.principal import AuthenticatedPrincipal
 from app.core.upload_events import correlation_id, upload_event
 from app.db.session import get_db_session
 from app.schemas.documents import DocumentResponse
+from app.services.docx_worker import DOCX
 from app.services.upload import queue_upload
 
 
@@ -59,7 +60,7 @@ class UploadRoute(APIRoute):
 
 
 router = APIRouter(prefix="/documents", tags=["documents"], route_class=UploadRoute)
-_MEDIA = {".txt": "text/plain", ".pdf": "application/pdf"}
+_MEDIA = {".txt": "text/plain", ".pdf": "application/pdf", ".docx": DOCX}
 _slots = BoundedSemaphore(2)
 
 
@@ -102,7 +103,7 @@ async def upload_document(
         raise HTTPException(422, "Invalid filename.")
     media = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if media != _MEDIA.get(filename.suffix.lower()):
-        raise HTTPException(415, "Expected a matching PDF or TXT file type.")
+        raise HTTPException(415, "Expected a matching DOCX, PDF or TXT file type.")
     if not _slots.acquire(blocking=False):
         raise HTTPException(
             503, "Upload capacity reached.", headers={"Retry-After": "1"}

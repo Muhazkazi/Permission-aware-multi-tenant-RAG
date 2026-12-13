@@ -1,17 +1,18 @@
-"""Read-only tenant reports and the admin sign-in policy."""
+"""Tenant reports and company security policies."""
 
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
-from sqlalchemy import and_, func, literal, select, union_all
+from sqlalchemy import and_, case, func, literal, select, union_all
 
 from app.api.routes.management import DB, Admin, Limit, Offset
 from app.db.models import (
     AdminAuditLog as Log,
 )
 from app.db.models import (
+    AIUsage,
     Document,
     DocumentPermission,
     RetrievalAuditLog,
@@ -20,10 +21,58 @@ from app.db.models import (
     UserRole,
 )
 from app.db.models.document import DocumentStatus
-from app.schemas.management import MfaPolicy
+from app.schemas.management import AIPolicy, MfaPolicy
 from app.services.management import admin_transaction, set_admin_mfa
 
 router = APIRouter(prefix="/admin", tags=["tenant administration"])
+
+
+class AIReport(AIPolicy):
+    requests: int
+    external_attempts: int
+    prompt_tokens: int
+    completion_tokens: int
+    estimated_requests: int
+    errors: int
+    refusals: int
+
+
+@router.get("/ai")
+def ai_report(admin: Admin, db: DB) -> AIReport:
+    with admin_transaction(db, admin) as scope:
+        tid = scope.tenant.id
+        totals = db.execute(
+            select(
+                func.count(AIUsage.id),
+                func.sum(case((AIUsage.external, AIUsage.attempts), else_=0)),
+                func.sum(AIUsage.prompt_tokens),
+                func.sum(AIUsage.completion_tokens),
+                func.count(case((AIUsage.estimated, 1))),
+                func.count(case((AIUsage.outcome == "error", 1))),
+                func.count(case((AIUsage.outcome == "refused", 1))),
+            ).where(AIUsage.tenant_id == tid)
+        ).one()
+        scope.record("ai.usage.view", tid)
+        return AIReport(
+            allow_external_ai=scope.tenant.allow_external_ai,
+            requests=totals[0],
+            external_attempts=totals[1] or 0,
+            prompt_tokens=totals[2] or 0,
+            completion_tokens=totals[3] or 0,
+            estimated_requests=totals[4],
+            errors=totals[5],
+            refusals=totals[6],
+        )
+
+
+@router.put("/ai", status_code=204)
+def change_ai_policy(data: AIPolicy, admin: Admin, db: DB) -> None:
+    with admin_transaction(db, admin) as scope:
+        scope.tenant.allow_external_ai = data.allow_external_ai
+        scope.record(
+            "ai.external.allow" if data.allow_external_ai else "ai.external.block",
+            scope.tenant.id,
+        )
 
 
 class Grant(BaseModel):

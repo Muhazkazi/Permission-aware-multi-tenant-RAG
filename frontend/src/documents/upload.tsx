@@ -6,13 +6,15 @@ import { ApiError, documentRequest, type Schema } from "../lib/session";
 import { ClassificationChoices, type Level, Status } from "./controls";
 
 function media(file: File) {
+  if (/\.docx$/i.test(file.name))
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   if (/\.pdf$/i.test(file.name)) return "application/pdf";
   if (/\.txt$/i.test(file.name)) return "text/plain";
 }
 
 export function validateFile(file: File, limit: number) {
   if (!media(file) || (file.type && media(file) !== file.type))
-    return "Choose a PDF or TXT file with a matching file type.";
+    return "Choose a DOCX, PDF or TXT file with a matching file type.";
   if (!file.size) return "This file is empty. Choose a different file.";
   if (file.size > limit) return "This file exceeds the upload limit.";
   if (
@@ -51,7 +53,7 @@ export function FileDrop({
         type="file"
         ref={input}
         aria-label="Document file"
-        accept=".pdf,.txt,application/pdf,text/plain"
+        accept=".docx,.pdf,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         onChange={(e) => {
           choose(e.target.files);
           e.target.value = "";
@@ -87,7 +89,7 @@ export function FileDrop({
           <span className="text-muted text-xs block mt-1">
             {file
               ? "Choose a different file"
-              : "PDF or TXT up to " +
+              : "DOCX, PDF or TXT up to " +
                 (limit >= 1048576
                   ? (limit / 1048576).toLocaleString() + " MB"
                   : limit.toLocaleString() + " bytes")}

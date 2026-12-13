@@ -63,6 +63,10 @@ class MfaPolicy(Input):
     require_admin_mfa: bool = Field(strict=True)
 
 
+class AIPolicy(Input):
+    allow_external_ai: bool = Field(strict=True)
+
+
 class UserView(BaseModel):
     id: str
     email: str

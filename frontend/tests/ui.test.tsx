@@ -6,6 +6,26 @@ import { Badge, Field, Pagination, Table, Tabs, Toast } from "@/components/ui";
 import { Forgot, SignIn, SetPassword } from "@/auth";
 import { Answer } from "@/ask";
 
+test("Ask keeps the verified quote separate from the written claim", () => {
+  const { container } = render(
+    <Answer
+      passages={[
+        {
+          number: 1,
+          filename: "Travel.docx",
+          quote: "The closing date is Monday.",
+          claim: "Closing date is Monday.",
+          classification: "confidential",
+        },
+      ]}
+    />,
+  );
+  expect(screen.getByText("Closing date is Monday.")).toBeVisible();
+  expect(container.querySelector("mark")).toHaveTextContent(
+    "The closing date is Monday.",
+  );
+});
+
 test("Ask renders source names and verified passages as plain text", () => {
   const quote = "<b>Untrusted</b> [another/0]";
   const filename = "<em>Policy</em>.txt";

@@ -1,10 +1,11 @@
-"""Validate and extract supported plaintext and PDF content."""
+"""Validate plain text and run bounded PDF and DOCX parsers."""
 
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+from app.services.docx_worker import DOCX
 from app.services.pdf_worker import MAX_TEXT_CHARS
 
 
@@ -13,12 +14,15 @@ class InvalidDocument(ValueError):
 
 
 def extract_text(data: bytes, media_type: str) -> str:
-    if media_type == "application/pdf":
-        if not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF"):
+    if media_type in ("application/pdf", DOCX):
+        worker = "docx_worker.py" if media_type == DOCX else "pdf_worker.py"
+        if media_type == "application/pdf" and (
+            not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF")
+        ):
             raise InvalidDocument
         try:
             result = subprocess.run(
-                [sys.executable, "-I", str(Path(__file__).with_name("pdf_worker.py"))],
+                [sys.executable, "-I", str(Path(__file__).with_name(worker))],
                 input=data,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,

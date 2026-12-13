@@ -144,6 +144,7 @@ const levels = {
 } as const;
 
 type Evidence = {
+  claim?: string | null;
   number: number;
   filename: string;
   classification: Schema["Classification"];
@@ -167,49 +168,51 @@ export function Answer({ passages }: { passages: Evidence[] }) {
     );
   return (
     <div className="stack">
-      {passages.map(({ number, quote, classification, filename }, index) => (
-        <div className="min-w-0" key={index}>
-          <p className="text-base leading-7 whitespace-pre-wrap wrap-anywhere mb-3">
-            {quote}
-          </p>
-          <Drawer
-            side="right"
-            title={"Source " + number}
-            trigger={
-              <>
-                <span className="sr-only">Source {number}, </span>
-                <span
-                  aria-hidden
-                  className="grid place-items-center size-5 shrink-0 text-xs bg-primary text-on-primary rounded-md"
-                >
-                  {number}
-                </span>
-                <FileText className="text-muted" />
-                <span className="truncate">{filename}</span>
-              </>
-            }
-          >
-            <div className="border-y py-5 stack gap-3 items-start">
-              <h3 className="wrap-anywhere max-w-full">{filename}</h3>
-              <Badge level={levels[classification]} />
-            </div>
-            <h3 className="text-muted text-sm mt-6 mb-3 font-medium">
-              Quoted passage
-            </h3>
-            <blockquote className="text-base leading-7 whitespace-pre-wrap wrap-anywhere">
-              <mark className="bg-primary/10 text-ink box-decoration-clone py-1">
-                {quote}
-              </mark>
-            </blockquote>
-          </Drawer>
-        </div>
-      ))}
+      {passages.map(
+        ({ number, quote, claim, classification, filename }, index) => (
+          <div className="min-w-0" key={index}>
+            <p className="text-base leading-7 whitespace-pre-wrap wrap-anywhere mb-3">
+              {claim ?? quote}
+            </p>
+            <Drawer
+              side="right"
+              title={"Source " + number}
+              trigger={
+                <>
+                  <span className="sr-only">Source {number}, </span>
+                  <span
+                    aria-hidden
+                    className="grid place-items-center size-5 shrink-0 text-xs bg-primary text-on-primary rounded-md"
+                  >
+                    {number}
+                  </span>
+                  <FileText className="text-muted" />
+                  <span className="truncate">{filename}</span>
+                </>
+              }
+            >
+              <div className="border-y py-5 stack gap-3 items-start">
+                <h3 className="wrap-anywhere max-w-full">{filename}</h3>
+                <Badge level={levels[classification]} />
+              </div>
+              <h3 className="text-muted text-sm mt-6 mb-3 font-medium">
+                Quoted passage
+              </h3>
+              <blockquote className="text-base leading-7 whitespace-pre-wrap wrap-anywhere">
+                <mark className="bg-primary/10 text-ink box-decoration-clone py-1">
+                  {quote}
+                </mark>
+              </blockquote>
+            </Drawer>
+          </div>
+        ),
+      )}
     </div>
   );
 }
 
 function evidence(result: Schema["RagResponse"]): Evidence[] {
-  return result.passages.map(({ chunk_id, quote }) => {
+  return result.passages.map(({ chunk_id, quote, claim }) => {
     const index = result.citations.findIndex(
       (source) => source.chunk_id === chunk_id,
     );
@@ -225,6 +228,7 @@ function evidence(result: Schema["RagResponse"]): Evidence[] {
       number: index + 1,
       filename: source.filename,
       classification: source.classification,
+      claim,
       quote,
     };
   });

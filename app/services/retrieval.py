@@ -7,11 +7,13 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.principal import AuthenticatedPrincipal
 from app.db.models import RetrievalAuditLog, SecurityAlert
 from app.schemas.retrieval import SearchHit, SearchRequest
 from app.services.document_service import list_accessible_documents
 from app.services.embeddings import Embeddings
+from app.services.hybrid import fuse, hybrid_candidates
 from app.services.retrieval_verification import verify_hits
 from app.services.vector_store import VectorStore
 
@@ -99,17 +101,30 @@ def retrieve(
         documents = list_accessible_documents(session, principal)
         store = store.active(session)
         encoder = store.encoder(encoder)
-        ranked = [
-            (str(point.id), point.score)
-            for point in store.search(
-                principal, documents, encoder.embed(request.query), request.top_k
+        query = encoder.embed(request.query)
+        branches = None
+        if get_settings().hybrid_search:
+            branches = hybrid_candidates(
+                session, store, principal, documents, query, request
             )
-        ]
+            ranked = list(dict(pair for branch in branches for pair in branch).items())
+        else:
+            ranked = [
+                (str(point.id), point.score)
+                for point in store.search(principal, documents, query, request.top_k)
+            ]
         stage = "verification"
         # End the read-only auth/allowlist snapshot, including on REPEATABLE READ.
         session.rollback()
         session.begin()
-        hits = verify_hits(session, tenant_id, user_id, roles, ranked, report_drop)
+        verified = verify_hits(session, tenant_id, user_id, roles, ranked, report_drop)
+        if branches is not None:
+            hits = fuse(
+                [[verified[pid] for pid, _ in b if pid in verified] for b in branches],
+                request.top_k,
+            )
+        else:
+            hits = list(verified.values())
         stage = "audit"
         details["documents"] = {
             doc_id: [h.chunk_id for h in hits if h.document_id == doc_id]

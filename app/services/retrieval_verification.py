@@ -51,9 +51,9 @@ def verify_hits(
     signed_roles: set[str],
     ranked: list[tuple[str, float]],
     report_drop: Callable[[str, str, str | None], None],
-) -> list[SearchHit]:
+) -> dict[str, SearchHit]:
     if not ranked:
-        return []
+        return {}
     active = (
         session.scalar(
             select(User.is_active)
@@ -107,7 +107,7 @@ def verify_hits(
         approved.append((pid, chunk_id, doc, score))
 
     if not approved:
-        return []
+        return {}
     chunks = {
         chunk.id: chunk
         for chunk in session.scalars(
@@ -119,22 +119,20 @@ def verify_hits(
             )
         )
     }
-    hits = []
+    hits = {}
     for pid, cid, doc, score in approved:
         chunk = chunks.get(cid)
         if chunk is None or chunk.qdrant_point_id != pid or chunk.chunk_text is None:
             report_drop("chunk_unavailable", pid, cid)
             continue
-        hits.append(
-            SearchHit(
-                chunk_id=cid,
-                document_id=doc.id,
-                chunk_index=chunk.chunk_index,
-                chunk_text=chunk.chunk_text,
-                score=score,
-                document_name=doc.name,
-                classification=doc.classification,
-                content_type=doc.content_type,
-            )
+        hits[pid] = SearchHit(
+            chunk_id=cid,
+            document_id=doc.id,
+            chunk_index=chunk.chunk_index,
+            chunk_text=chunk.chunk_text,
+            score=score,
+            document_name=doc.name,
+            classification=doc.classification,
+            content_type=doc.content_type,
         )
     return hits

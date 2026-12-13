@@ -6,6 +6,7 @@ import sys
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -14,6 +15,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from app.main import app
 from app.services import pdf_worker
+from app.services.docx_worker import DOCX, W
 from app.services.extraction import extract_text
 from app.services.private_storage import tenant_directory
 
@@ -22,7 +24,7 @@ assert "site-packages" in Path(pdf_worker.__file__).parts
 os.chdir("/app")
 assert (
     ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
-    == "20261213_0013"
+    == "20261213_0014"
 )
 for module in (
     "app.worker",
@@ -55,6 +57,20 @@ output = BytesIO()
 writer.write(output)
 assert extract_text(output.getvalue(), "application/pdf").strip() == "smoke check"
 
+word = BytesIO()
+with ZipFile(word, "w") as archive:
+    archive.writestr(
+        "[Content_Types].xml",
+        f'<Types><Override PartName="/word/document.xml" '
+        f'ContentType="{DOCX}.main+xml"/></Types>',
+    )
+    archive.writestr(
+        "word/document.xml",
+        f'<w:document xmlns:w="{W[1:-1]}"><w:body><w:p><w:r><w:t>smoke check'
+        "</w:t></w:r></w:p></w:body></w:document>",
+    )
+assert extract_text(word.getvalue(), DOCX) == "smoke check"
+
 with TemporaryDirectory() as tmp:
     root = Path(tmp) / "private"
     with tenant_directory(root, "a" * 64) as fd:
@@ -80,4 +96,4 @@ with TemporaryDirectory() as tmp:
             raise AssertionError("Accepted public root")
     except ValueError:
         pass
-print("Verified installed wheel, upload route, migration, PDF extraction and storage")
+print("Verified wheel, upload route, migration, PDF and DOCX extraction and storage")

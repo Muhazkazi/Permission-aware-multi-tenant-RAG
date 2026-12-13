@@ -39,6 +39,7 @@ class Tenant(Base):
     )
 
     require_admin_mfa: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    allow_external_ai: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
     users: Mapped[list[User]] = relationship(back_populates="tenant")
     roles: Mapped[list[Role]] = relationship(back_populates="tenant")

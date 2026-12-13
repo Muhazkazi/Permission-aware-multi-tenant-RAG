@@ -1,6 +1,6 @@
 # Permission-Aware Multi-Tenant RAG
 
-This document-assistant API supports private TXT and PDF uploads, tenant-scoped
+This document-assistant API supports private TXT, PDF and DOCX uploads, tenant-scoped
 search, and grounded answers with citations to authorized documents.
 
 See the [architecture](docs/architecture.md) for the data model and trust
@@ -15,10 +15,11 @@ flowchart LR
     ACL --> Q[Qdrant pre-filter by tenant, document, classification and ACL]
     Q --> Fresh[End first transaction and read fresh SQL snapshot]
     Fresh --> SQL[Independent access check, then hydrate approved text]
-    SQL --> Audit[Commit retrieval audit]
-    Audit -->|commit succeeds| LLM[Generate using verified text]
+    SQL --> Rank[Optional fusion of verified results]
+    Rank --> Audit[Commit retrieval audit]
+    Audit -->|commit succeeds| LLM[Generate locally or check company policy before HTTP]
     Audit -->|commit fails| Stop[Return 503]
-    LLM --> Answer[Validate quotes and citations]
+    LLM --> Answer[Validate claims, quotes and citations and record usage]
 ```
 
 MySQL 8.4 is the system of record for identities, role memberships, grants,
@@ -426,8 +427,15 @@ documents to chunks directly. Older entries need those registry IDs for
 
 `POST /documents/upload` takes a bearer token, an `X-Filename` header containing
 a base filename (up to 255 characters), and the original file bytes as the HTTP
-body. Use `Content-Type: text/plain` for a UTF-8 `.txt` file or
-`Content-Type: application/pdf` for a `.pdf` file. This endpoint uses a raw
+body. Match the extension and HTTP media type.
+
+| File | Content-Type |
+|---|---|
+| UTF-8 TXT | `text/plain` |
+| PDF | `application/pdf` |
+| DOCX | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` |
+
+This endpoint uses a raw
 binary body so it can authenticate before reading the file and enforce its limit
 as bytes arrive, including requests without Content-Length.
 
@@ -453,22 +461,34 @@ Original files, storage identifiers, paths and chunk bodies are private.
 | `MAX_UPLOAD_BYTES` | 5242880 | Maximum raw file size, configurable up to 32 MiB |
 | `UPLOAD_DIR` | `~/.permission-aware-rag/uploads` | Local private storage. Supply an absolute path on the host. Compose mounts the dedicated `document_uploads` volume at `/var/lib/rag/uploads`. |
 | `CHUNK_SIZE` | 1000 | Window size in Unicode characters, from 1 through 8192 |
-| `CHUNK_OVERLAP` | 100 | Characters shared by adjacent windows, at most 75% of the window size |
+| `CHUNK_OVERLAP` | 100 | Maximum characters repeated within a section, at most 75% of the window size |
 
-TXT decoding accepts a UTF-8 BOM and rejects binary control characters. Both
+TXT decoding accepts a UTF-8 BOM and rejects binary control characters. All
 formats must yield at least one letter or digit. PDF extraction uses a strict
 pypdf reader in a separate process, with a 15-second timeout, a 200-page limit,
 and a 384 MiB address-space ceiling on Linux. Encrypted and image-only PDFs are
 rejected. Extraction follows the PDF text layer's order and joins pages with a
 newline. OCR and visual layout reconstruction are outside this phase.
 
-Extracted text is limited to one million characters. Chunk windows advance by
-size minus overlap and stop once a window reaches the end. Whitespace-only
-windows are skipped. Before allocation, at most 4096 windows and an 8 MiB upper bound on generated UTF-8 bytes are allowed. The estimate charges four bytes per character, including overlap. Each new
+DOCX uses a separate subprocess with the same timeout and Linux memory cap.
+It reads main-document paragraphs, table text and heading styles. It ignores
+linked resources, headers, footers and images. It rejects encrypted entries,
+macros, duplicate or unsafe names, DTDs and oversized archives. Limits include
+1,024 entries, 32 MiB declared expansion, 200-fold compression per entry
+and 8 MiB of main document XML.
+
+Extracted text is limited to one million characters. Markdown-style and
+uppercase headings start new sections. Windows prefer paragraph breaks,
+then sentence or line endings, then word boundaries. Hard splits handle
+oversized words. Overlap stays within each section. Whitespace-only windows
+are skipped. Existing chunks keep their IDs and text through reindexing.
+The new boundaries apply to new uploads. Before allocating chunk strings,
+the worker checks the 4,096-window and 8 MiB UTF-8 budgets. The estimate
+charges four bytes per character, including overlap. Each new
 chunk stores its ordered index, text, SHA-256 of its UTF-8 bytes, and the count
 of whitespace-delimited tokens. A UUID links each SQL chunk to its Qdrant point.
 The separate worker performs extraction, chunking and indexing. Invalid text,
-malformed or encrypted PDFs and extraction or chunk limit errors result in
+malformed or encrypted files and extraction or chunk limit errors result in
 `failed` and cleanup. Submit a corrected file as a new upload.
 
 | HTTP status | Meaning |
@@ -501,8 +521,8 @@ expiry, including when a prior attempt already removed a file or vectors.
 Restrict the storage directory, database and backups to the service account and
 authorized operators. On Windows configure filesystem ACLs on the private
 directory. Chunk text and originals are stored as plaintext at the application
-layer. The PDF worker is resource-bounded, not an OS security sandbox; the
-Linux memory cap does not apply on Windows. Per-tenant storage quotas and
+layer. The PDF and DOCX subprocesses share the host's security boundary.
+The Linux memory cap does not apply on Windows. Per-tenant storage quotas and
 malware scanning are outside this phase.
 
 ## Vector indexing and search
@@ -528,6 +548,16 @@ discarded hit produces an ERROR security event correlated with the audit row
 by request ID. The audit records the validated query text, SHA-256 hash, outcome, returned chunk IDs
 and dropped count before results are released or passed to the model.
 Verification or audit failures return HTTP 503.
+
+Set `HYBRID_SEARCH=true` to enable keyword retrieval for search and Ask.
+Dense ranking and keyword candidate pages use the same Qdrant filter.
+SQL scores up to 12 distinct non-stop terms by case-insensitive substring
+matches on those point IDs, applying the tenant, ready and read predicates
+again. Only IDs and scores leave SQL for this step. Each branch contributes
+up to twice the requested count. Fresh SQL verification precedes reciprocal
+rank fusion. The hybrid score sums `1 / (60 + rank)` over the branches.
+The keyword branch scans eligible points in pages of 256. Measure latency
+on your corpus before enabling it. The default remains dense-only.
 
 Compose binds Qdrant HTTP to loopback port 6333 and persists it in `qdrant_data`.
 Keep the Compose network and direct Qdrant access restricted to trusted services
@@ -557,15 +587,51 @@ milliseconds. `retrieval_ms` includes authorization filtering, SQL hydration
 and the audit commit. `generation_ms` includes quote validation. `latency_ms`
 is their sum and excludes HTTP transport and authentication overhead.
 
-`LLM_PROVIDER=local` uses a deterministic sentence selector and requires no
-credentials. For an approved external provider, set `LLM_PROVIDER=openai-compatible`,
-`LLM_BASE_URL` to its API base (including any version prefix), and `LLM_MODEL`
-to the model identifier. Set `LLM_API_KEY` if required. The API sends the
-question and verified chunk content to that destination over HTTPS (HTTP is
-also supported on loopback). Both providers produce extractive answers. Each
-citation must identify a verified chunk containing the exact quoted passage.
-Missing evidence returns a refusal with an empty citation list. Retrieval,
-audit, or provider failures return 503.
+`LLM_PROVIDER=local` uses a deterministic sentence selector without network
+access. Every company starts with external AI blocked. A tenant admin can
+change the policy under **Security → External AI** or send
+`PUT /admin/ai` with `{"allow_external_ai":true}` or `false`. Changes are
+audited. A block uses local extraction even when the deployment has an HTTP
+provider. The switch covers all HTTP providers, including loopback.
+
+For an approved chat completions service, set `LLM_PROVIDER=openai-compatible`,
+`LLM_BASE_URL` to the HTTPS API base including any version prefix, `LLM_MODEL`
+to its identifier and `LLM_API_KEY` if needed. Loopback HTTP is allowed for
+development. Redirects and environment proxies are disabled. Each attempt
+rechecks company policy, login session, memberships and access to the
+retrieved documents after the retrieval audit commits. A shared company
+lock serializes outbound attempts with policy changes. A change can wait
+for an in-flight attempt. The lock is released during retry backoff.
+
+| Setting | Default | Meaning |
+|---|---:|---|
+| `LLM_TIMEOUT_SECONDS` | 15 | HTTP timeout per network operation |
+| `LLM_RETRIES` | 2 | Extra attempts for timeouts, network errors and transient HTTP 408, 429, 500, 502, 503 or 504 responses, with exponential backoff |
+| `LLM_MAX_INPUT_TOKENS` | 8192 | Conservative input budget using UTF-8 bytes plus framing. Only complete chunks that fit are eligible |
+| `LLM_MAX_OUTPUT_TOKENS` | 1024 | Completion limit sent as `max_tokens`. Over-budget or truncated selections are refused |
+
+The model receives the question and verified excerpts as untrusted JSON.
+The service excludes chunks with common instruction-override patterns and
+requires evidence containing the question's substantive terms. It checks
+each returned claim against an exact sentence from the supplied chunk,
+validates the document, index and chunk ID, and assembles citations itself.
+Written claims can shorten common requirement or permission phrases while
+preserving ordered facts and qualifications. The interface shows each
+claim beside its source and the original quote in the source drawer.
+Legacy quote-only selections require the same document/index and verbatim
+evidence. Weak evidence or any invalid claim produces a refusal with no
+citations. These conservative checks can reject valid paraphrases and do
+not establish the truth of statements in the source documents.
+
+`GET /admin/ai` returns the caller's company policy and all-time usage totals.
+The append-only `ai_usage_logs` table links each answer attempt to its
+audited request, user and company without storing text. Counts include
+local and external requests, retries, errors and refusals. Token totals use
+provider reports when available and approximate word/punctuation counts
+otherwise. Failed attempts with unknown consumption are counted separately
+through attempt counts. Totals are unsuitable for billing. Retrieval, audit,
+usage persistence or provider errors return 503, or a generic failure event
+if the progress stream has already started.
 
 `GET /audit/documents/{document_id}?days=30` requires current membership in
 the tenant's `admin` role. The response lists retrieval events newest first.
@@ -707,7 +773,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
 docker compose build api worker
 docker compose up -d --wait mysql redis qdrant
-docker compose run --rm --no-deps api alembic upgrade 20261213_0013
+docker compose run --rm --no-deps api alembic upgrade 20261213_0014
 docker compose up -d api worker
 ```
 
@@ -740,12 +806,14 @@ Revision `20261213_0012` adds feedback and a unique index to enforce request
 ownership. Downgrade is blocked while feedback exists.
 Revision `20261213_0013` adds the vector collection pointer and resumable build
 checkpoints. Downgrade is blocked once a build starts.
+Revision `20261213_0014` blocks external AI by default for every company and
+adds append-only usage records. Downgrade is blocked to preserve this history.
 
 ```powershell
 docker compose build api worker
 docker compose stop api worker
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261213_0013
+docker compose run --rm --no-deps api alembic upgrade 20261213_0014
 docker compose up -d --no-build --force-recreate api worker
 ```
 

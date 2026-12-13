@@ -5,31 +5,36 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_tenant_principal
+from app.api.deps import get_current_tenant_principal, get_verified_claims
 from app.core.principal import AuthenticatedPrincipal
+from app.core.tokens import AccessTokenClaims
 from app.db.session import get_db_session
 from app.schemas.rag import Citation, RagRequest, RagResponse
 from app.services.embeddings import Embeddings, get_embeddings
-from app.services.llm import Provider, get_provider, grounded_answer
+from app.services.generation import generate_answer
+from app.services.llm import HttpProvider, LocalProvider, Provider, get_provider
 from app.services.retrieval import RetrievalError, retrieve
 from app.services.vector_store import VectorStore, get_vector_store
 
 router = APIRouter(prefix="/rag", tags=["rag"])
 
 
-@router.post("/query", response_model=RagResponse)
+@router.post("/query", response_model=RagResponse, response_model_exclude_none=True)
 def query(
     request: RagRequest,
     response: Response,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_current_tenant_principal)],
+    claims: Annotated[AccessTokenClaims, Depends(get_verified_claims)],
     session: Annotated[Session, Depends(get_db_session)],
     store: Annotated[VectorStore, Depends(get_vector_store)],
     encoder: Annotated[Embeddings, Depends(get_embeddings)],
-    provider: Annotated[Provider, Depends(get_provider)],
+    provider: Annotated[Provider | HttpProvider, Depends(get_provider)],
     accept: Annotated[str, Header()] = "application/json",
 ) -> RagResponse | StreamingResponse:
     """Accept application/x-ndjson for progress after audited retrieval."""
     start = perf_counter()
+    if isinstance(provider, HttpProvider) and not principal.tenant.allow_external_ai:
+        provider = LocalProvider()
     try:
         request_id, hits = retrieve(
             request,
@@ -46,7 +51,9 @@ def query(
 
     def generate() -> RagResponse:
         try:
-            answer, used, passages = grounded_answer(provider, request.query, hits)
+            answer, used, passages = generate_answer(
+                session, claims, request_id, provider, request.query, hits
+            )
         except Exception:
             raise HTTPException(503, "Answer generation is unavailable.") from None
         end = perf_counter()
@@ -74,7 +81,7 @@ def query(
     def stream():
         yield '{"stage":"generating"}\n'
         try:
-            yield generate().model_dump_json() + "\n"
+            yield generate().model_dump_json(exclude_none=True) + "\n"
         except HTTPException:
             # Headers have already been sent. Never expose provider errors.
             yield '{"error":"generation_failed"}\n'

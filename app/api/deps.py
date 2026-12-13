@@ -43,13 +43,14 @@ def get_verified_claims(
 
 
 def get_current_principal(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    claims: Annotated[AccessTokenClaims, Depends(get_verified_claims)],
     session: Annotated[Session, Depends(get_db_session)],
 ) -> AuthenticatedPrincipal:
     """Return the principal derived from a verified token and database state."""
 
+    if claims is None:
+        raise _unauthenticated()
     try:
-        claims = get_verified_claims(credentials)
         return resolve_authenticated_principal(session, claims)
     except PrincipalResolutionError:
         raise _unauthenticated() from None

@@ -34,11 +34,16 @@ class Settings(BaseSettings):
     embedding_dimension: int = Field(default=384, ge=1, le=4096)
     embedding_provider: Literal["local", "sentence-transformers"] = "local"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    hybrid_search: bool = False
 
     llm_provider: Literal["local", "openai-compatible"] = "local"
     llm_base_url: str = ""
     llm_api_key: SecretStr | None = None
-    llm_model: str = ""
+    llm_model: str = Field(default="", max_length=128)
+    llm_timeout_seconds: float = Field(default=15, ge=0.1, le=120)
+    llm_retries: int = Field(default=2, ge=0, le=4)
+    llm_max_input_tokens: int = Field(default=8192, ge=1, le=131072)
+    llm_max_output_tokens: int = Field(default=1024, ge=1, le=8192)
 
     database_url: str | None = None
     redis_url: str = "redis://127.0.0.1:6379/0"

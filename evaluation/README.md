@@ -49,6 +49,29 @@ hit, verification drop, unverified citation, passage or answer, or answer to
 a forbidden question stops the run with a nonzero exit code. Authorized
 distractors in the top five are allowed.
 
+## Phase 8 follow-up
+
+The same 76 questions ran again with MiniLM and the updated local evidence
+checks. The first column repeats the earlier MiniLM measurement. Each column
+is a single run, so small timing differences may reflect machine load.
+
+| Metric | Previous dense | Updated dense | Updated hybrid |
+| --- | ---: | ---: | ---: |
+| Document recall at 5 | 56/56 | 56/56 | 56/56 |
+| Paraphrases at 5 | 28/28 | 28/28 | 28/28 |
+| Correct citations among citations issued | 17/17 | 18/18 | 18/18 |
+| Correct answer or refusal decision | 37/76 (48.7%) | 38/76 (50.0%) | 38/76 (50.0%) |
+| Correct refusals on negative questions | 20/20 | 20/20 | 20/20 |
+| Forbidden results across all requests | 0 | 0 | 0 |
+| HTTP latency p50 | 83.565 ms | 94.863 ms | 100.700 ms |
+| HTTP latency p95 | 115.605 ms | 140.335 ms | 126.847 ms |
+
+The local answerer still refused 38 of 56 answerable questions. This corpus
+already had perfect dense recall at five and uses short single-chunk sources.
+It cannot establish a benefit from hybrid retrieval or long-document chunking.
+No external generation service was used. The compatible HTTP interface and
+claim verification are tested separately with simulated responses.
+
 ## Offline provisioning and reindexing
 
 Use the repository root and activated environment. On a connected build
@@ -72,9 +95,11 @@ To reproduce the measurements with disposable data only, run
 
 ```powershell
 $env:OMP_NUM_THREADS = "2"
+$env:MKL_NUM_THREADS = "2"
 $env:HF_HUB_OFFLINE = "1"
 python -m scripts.evaluate --provider local
 python -m scripts.evaluate --provider sentence-transformers
+python -m scripts.evaluate --provider sentence-transformers --hybrid
 ```
 
 For an existing deployment, back up SQL and Qdrant. Keep the original

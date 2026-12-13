@@ -3,10 +3,12 @@
 import argparse
 import csv
 import json
+import os
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
+from unittest.mock import patch
 
 from sqlalchemy import select
 
@@ -185,10 +187,15 @@ def main():
     parser.add_argument(
         "--provider", choices=["local", "sentence-transformers"], default="local"
     )
+    parser.add_argument("--hybrid", action="store_true", help="Enable keyword fusion")
     args = parser.parse_args()
-    with local_runtime() as rt:
+    with patch.dict(os.environ, HYBRID_SEARCH=str(args.hybrid)), local_runtime() as rt:
         result = evaluate(rt, semantic=args.provider == "sentence-transformers")
-        print(json.dumps({"provider": args.provider, **result}, indent=2))
+        print(
+            json.dumps(
+                {"provider": args.provider, "hybrid": args.hybrid, **result}, indent=2
+            )
+        )
 
 
 if __name__ == "__main__":

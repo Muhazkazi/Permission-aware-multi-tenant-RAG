@@ -4,6 +4,7 @@ Import this module before inspecting ``Base.metadata`` so Alembic can discover
 every mapped table.
 """
 
+from app.db.models.ai_usage import AIUsage
 from app.db.models.audit_log import RetrievalAuditLog
 from app.db.models.document import Document
 from app.db.models.document_chunk import DocumentChunk
@@ -20,6 +21,7 @@ from app.db.models.user_role import UserRole
 from app.db.models.vector_index import VectorIndex
 
 __all__ = [
+    "AIUsage",
     "AdminAuditLog",
     "Feedback",
     "Invitation",

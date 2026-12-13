@@ -295,6 +295,9 @@ export function DocumentActivity() {
 
 function actionName(code: string) {
   const labels: Record<string, string> = {
+    "ai.external.allow": "Allowed external AI",
+    "ai.external.block": "Blocked external AI",
+    "ai.usage.view": "Viewed AI usage",
     "login.success": "Signed in",
     "session.refresh": "Refreshed session",
     "session.logout": "Signed out",
@@ -406,6 +409,7 @@ export function AdminActivity() {
 }
 
 export function Security() {
+  const ai = useReport<Schema["AIReport"]>("/admin/ai");
   const [kind, setKind] = useState("all");
   const [page, setPage] = useState(1);
   const query = useReport<Schema["SecurityPage"]>(
@@ -416,7 +420,7 @@ export function Security() {
     <>
       <PageHeader
         title="Security"
-        description="Manage admin sign-in requirements and investigate security alerts."
+        description="Manage sign-in and external AI access, and investigate security alerts."
       />
       <Results query={query}>
         {(data) => {
@@ -454,6 +458,56 @@ export function Security() {
                   {required ? "Make optional" : "Require for admins"}
                 </Button>
               </section>
+              <Results query={ai}>
+                {(usage) => {
+                  const allowed = usage.allow_external_ai;
+                  const label = allowed
+                    ? "Block external AI"
+                    : "Allow external AI";
+                  return (
+                    <section className="flex items-center gap-4 flex-wrap bg-surface border rounded-card p-5">
+                      <ShieldCheck className="text-primary size-6" />
+                      <div className="mr-auto">
+                        <h3>External AI · {allowed ? "Allowed" : "Blocked"}</h3>
+                        <p className="text-muted mt-1">
+                          All time · {usage.requests.toLocaleString()}{" "}
+                          {usage.requests === 1 ? "question" : "questions"} ·{" "}
+                          {usage.external_attempts.toLocaleString()} external{" "}
+                          {usage.external_attempts === 1 ? "attempt" : "attempts"}
+                        </p>
+                        <p className="text-muted text-sm">
+                          {usage.prompt_tokens.toLocaleString()} input{" "}
+                          {usage.prompt_tokens === 1 ? "token" : "tokens"} ·{" "}
+                          {usage.completion_tokens.toLocaleString()} output{" "}
+                          {usage.completion_tokens === 1 ? "token" : "tokens"}
+                          {usage.estimated_requests > 0 &&
+                            " (includes estimates)"}
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        className="w-full sm:w-auto"
+                        onClick={() =>
+                          open({
+                            title: label + "?",
+                            description: allowed
+                              ? "Questions and documents will stay local. Answers will use the built-in passage selector."
+                              : "When an external model is configured, this allows sending company questions and readable document excerpts to that provider.",
+                            method: "PUT",
+                            path: "/admin/ai",
+                            body: { allow_external_ai: !allowed },
+                            danger: !allowed,
+                            label,
+                            success: "External AI policy updated",
+                          })
+                        }
+                      >
+                        {label}
+                      </Button>
+                    </section>
+                  );
+                }}
+              </Results>
               <div className="flex items-center justify-between flex-wrap gap-3 mt-3">
                 <h2>
                   Alerts{" "}
