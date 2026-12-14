@@ -174,11 +174,7 @@ export function ConfirmChange({
           {impact && !preview.isError && !stale && (
             <Button
               onClick={confirm}
-              className={
-                change.kind === "delete"
-                  ? "bg-danger hover:bg-danger/90"
-                  : undefined
-              }
+              variant={change.kind === "delete" ? "danger" : "default"}
               disabled={busy || (needsReason && !reason.trim())}
             >
               {busy ? "Saving…" : approval ? "Request approval" : action}

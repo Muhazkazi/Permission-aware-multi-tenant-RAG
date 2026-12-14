@@ -1,0 +1,173 @@
+/* Keep the workspace and sign-in treatments local to the chrome. */
+.folio-mark {
+  color: white;
+  background: linear-gradient(
+    145deg,
+    var(--violet-400),
+    var(--violet-600) 65%,
+    var(--violet-700)
+  );
+  box-shadow:
+    inset 0 1px 2px #ffffff70,
+    inset 0 -2px 4px #32178340,
+    0 4px 14px var(--glow);
+}
+
+.shell-bar .theme-button:hover,
+.shell-bar .theme-button:focus-visible {
+  border-color: var(--accent);
+}
+
+.account-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: linear-gradient(145deg, var(--glow), var(--raised));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent);
+}
+
+.workspace-nav .nav-item[aria-current="page"] {
+  background: linear-gradient(100deg, var(--glow), var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.workspace-nav .nav-item[aria-current="page"]::after {
+  content: "";
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.mobile-navigation dialog {
+  width: min(20rem, calc(100vw - 2rem));
+  height: calc(100dvh - 1.5rem);
+  margin: 0.75rem;
+  padding: 1.25rem;
+  border-radius: var(--radius-panel);
+  border-color: var(--edge);
+}
+
+/* The other account forms continue to use the standard panel. */
+.sign-in {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(
+      ellipse 45% 58% at 24% 58%,
+      color-mix(in srgb, var(--violet-500) 22%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 40% 68% at 84% 26%,
+      color-mix(in srgb, var(--violet-400) 21%, transparent),
+      transparent
+    ),
+    radial-gradient(ellipse 45% 50% at 80% 90%, var(--glow), transparent),
+    var(--background);
+}
+
+.sign-in-mesh {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  color: var(--accent);
+  opacity: 0.14;
+  mask-image: linear-gradient(90deg, #000, #0006 32%, #0006 68%, #000);
+}
+
+.sign-in > .glass {
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  box-shadow:
+    inset 0 1px 0 #ffffff20,
+    0 2px 6px rgb(var(--shadow-color) / var(--depth)),
+    0 26px 68px -18px rgb(var(--shadow-color) / calc(var(--depth) * 2.5));
+  animation: appear var(--motion) ease-out;
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .sign-in > .glass {
+    background:
+      linear-gradient(145deg, var(--glow), transparent 30%),
+      color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(18px);
+  }
+}
+
+.sign-in-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.sign-in-divider::before,
+.sign-in-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--edge);
+}
+
+.sign-in form fieldset {
+  gap: 1rem;
+}
+
+.sign-in .control:not(:disabled) {
+  background-color: color-mix(in srgb, var(--surface) 70%, var(--background));
+}
+
+.sign-in .control:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.sign-in .control[aria-invalid="true"] {
+  border-color: var(--danger);
+  background-color: color-mix(in srgb, var(--danger) 6%, var(--surface));
+}
+
+.sign-in [role="alert"] {
+  padding: 0.75rem;
+  background-color: color-mix(in srgb, var(--danger) 6%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  border-radius: var(--radius-md);
+}
+
+.sign-in .action:enabled {
+  font-weight: 600;
+  background-image: linear-gradient(
+    105deg,
+    var(--violet-600),
+    var(--violet-700)
+  );
+  box-shadow:
+    inset 0 1px 0 #ffffff40,
+    0 6px 16px var(--glow);
+}
+
+.sign-in .action:enabled:hover {
+  box-shadow:
+    inset 0 1px 0 #ffffff40,
+    0 8px 20px color-mix(in srgb, var(--action) 26%, transparent);
+}
+
+.sign-in .action:disabled .skeleton {
+  width: 1rem;
+  height: 1rem;
+  background: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  opacity: 1;
+  animation: spin 900ms linear infinite;
+}

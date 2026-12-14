@@ -9,8 +9,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-on-primary hover:bg-primary/90",
-        outline: "border border-control bg-surface text-ink hover:bg-bg",
+        default: "action bg-action text-white hover:bg-[var(--violet-700)]",
+        danger:
+          "action bg-[var(--red-700)] text-white hover:bg-[color-mix(in_srgb,var(--red-700)_90%,black)]",
+        outline: "border border-control bg-surface text-ink hover:bg-raised",
         ghost: "text-muted hover:text-ink hover:bg-muted/10",
         link: "text-primary hover:underline underline-offset-4",
       },

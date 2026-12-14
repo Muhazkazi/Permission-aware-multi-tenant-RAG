@@ -24,6 +24,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 export { Button };
+export { BentoGrid, FloatingCard, GlassPanel, StatTile } from "./surfaces";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return (
@@ -102,20 +103,25 @@ const classifications = {
   Internal: [Building2, "text-warning"],
   Confidential: [LockKeyhole, "text-danger"],
 } as const;
-export function Badge({ level }: { level: keyof typeof classifications }) {
+export function ClassificationBadge({
+  level,
+}: {
+  level: keyof typeof classifications;
+}) {
   const [Icon, color] = classifications[level];
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md bg-current/5 px-2 py-1 text-xs font-medium",
+        "inline-flex items-center gap-1.5 rounded-full border border-current/25 bg-current/8 px-2 py-1 text-xs font-semibold whitespace-nowrap",
         color,
       )}
     >
-      <Icon aria-hidden />
+      <Icon aria-hidden className="size-3.5" />
       {level}
     </span>
   );
 }
+export { ClassificationBadge as Badge };
 export function Table({ className, ...props }: ComponentProps<"table">) {
   return (
     <div className="overflow-x-auto">
@@ -247,12 +253,12 @@ export function DialogPanel({
       }
       aria-labelledby={id}
       className={cn(
-        "bg-surface text-ink border p-6 shadow-float",
+        "glass text-ink border p-6 shadow-float",
         drawer === "right"
           ? "h-dvh max-h-dvh w-full max-w-full sm:w-[448px] ml-auto mr-0"
           : drawer
             ? "h-dvh max-h-dvh w-80 ml-0"
-            : "w-[min(440px,calc(100%-32px))] m-auto rounded-card",
+            : "w-[min(440px,calc(100%-32px))] m-auto rounded-panel",
       )}
     >
       <div className="flex items-center justify-between gap-3 mb-4">
@@ -287,7 +293,7 @@ export function Toast({
   return (
     <div
       role="status"
-      className="fixed z-20 right-4 bottom-4 flex items-center gap-3 pl-4 pr-1 py-1 bg-surface border rounded-md max-w-[calc(100%-32px)]"
+      className="fixed z-20 right-4 bottom-4 flex items-center gap-3 pl-4 pr-1 py-1 bg-surface border rounded-card shadow-float max-w-[calc(100%-32px)]"
     >
       <CheckCircle2 className="text-success" />
       {children}
@@ -313,7 +319,9 @@ export function EmptyState({
 }) {
   return (
     <section className="grid justify-items-start gap-3">
-      <Icon aria-hidden className="size-7 text-muted" />
+      <span className="grid size-12 place-items-center bg-primary/10 text-primary rounded-card">
+        <Icon aria-hidden className="size-6" />
+      </span>
       <h2>{title}</h2>
       {children}
     </section>

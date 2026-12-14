@@ -21,7 +21,12 @@ import {
 import { DropdownMenu as MenuUI } from "radix-ui";
 import { identity, logout, type Schema } from "./lib/session";
 import { Button, Drawer, ErrorState, Skeleton } from "./components/ui";
-import { Logo, Masthead, PageHeader, ThemeButton } from "./components/layout";
+import {
+  AppShell,
+  Masthead,
+  PageHeader,
+  ThemeButton,
+} from "./components/layout";
 import { SendFeedback } from "./feedback";
 import { Ask } from "./ask";
 import { Documents } from "./documents";
@@ -44,7 +49,7 @@ function Navigation({ admin }: { admin: boolean }) {
         key={to}
         to={to}
         end
-        className="flex items-center gap-3 px-3 py-3 rounded-md text-muted hover:no-underline hover:bg-bg aria-[current=page]:bg-primary/5 aria-[current=page]:text-primary"
+        className="nav-item"
         onClick={(event) => event.currentTarget.closest("dialog")?.close()}
       >
         <Icon /> {name}
@@ -52,12 +57,13 @@ function Navigation({ admin }: { admin: boolean }) {
     );
   }
   return (
-    <nav aria-label="Workspace">
+    <nav aria-label="Workspace" className="workspace-nav grid gap-1">
+      <div className="eyebrow mx-3 mb-1">Workspace</div>
       {link(["/", "Ask", MessageSquareText])}
       {link(["/documents", "Documents", Files])}
       {admin && (
         <>
-          <div className="mx-3 mb-2 mt-6 border-t pt-5 text-xs text-muted font-medium">
+          <div className="mx-3 mb-1 mt-4 border-t pt-5 eyebrow">
             Administration
           </div>
           {adminLinks.map(([path, name, Icon]) =>
@@ -77,30 +83,42 @@ function AccountMenu({
   end: (all: boolean) => void;
 }) {
   const item =
-    "rounded-md flex items-center gap-2 p-3 cursor-pointer data-[highlighted]:bg-bg";
+    "rounded-md flex items-center gap-3 px-3 py-3 cursor-pointer font-medium data-[highlighted]:bg-primary/10 data-[highlighted]:text-primary focus-visible:-outline-offset-2";
   return (
     <MenuUI.Root modal={false}>
       <MenuUI.Trigger asChild>
         <Button
           variant="ghost"
-          className="px-2"
+          className="group h-11 rounded-full pl-1 pr-1 sm:pr-3 gap-2.5 text-ink data-[state=open]:bg-raised"
           aria-label={email + " · Account menu"}
         >
-          <UserRound />
-          <span className="hidden sm:block truncate max-w-60">{email}</span>
-          <ChevronDown />
+          <span className="account-avatar">
+            <UserRound aria-hidden className="size-[18px]" />
+          </span>
+          <span className="hidden sm:block truncate max-w-[min(15rem,23vw)]">
+            {email}
+          </span>
+          <ChevronDown className="hidden sm:block text-muted transition-transform duration-200 group-data-[state=open]:rotate-180" />
         </Button>
       </MenuUI.Trigger>
       <MenuUI.Portal>
         <MenuUI.Content
           align="end"
           sideOffset={12}
-          className="w-64 p-1 bg-surface border rounded-card shadow-float"
+          className="w-72 max-w-[calc(100vw-24px)] p-2 bg-surface border rounded-card shadow-float"
         >
-          <MenuUI.Label className="text-xs p-3 text-muted break-all">
-            {email}
+          <MenuUI.Label className="flex gap-3 items-center px-3 py-3">
+            <span className="account-avatar">
+              <UserRound aria-hidden className="size-[18px]" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs text-muted mb-0.5">
+                Signed in as
+              </span>
+              <span className="block wrap-anywhere font-medium">{email}</span>
+            </span>
           </MenuUI.Label>
-          <MenuUI.Separator className="border-t" />
+          <MenuUI.Separator className="border-t my-1 mx-2" />
           <MenuUI.Item className={item} onSelect={() => end(false)}>
             <LogOut />
             Sign out
@@ -126,39 +144,36 @@ function Workspace({
   const admin = user.roles.includes("admin");
   if (page && !admin) return <Navigate replace to="/no-access" />;
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="bg-surface border-r hidden md:block p-4">
-        <div className="px-2 mb-8">
-          <Logo />
-        </div>
-        <Navigation admin={admin} />
-      </aside>
-      <div>
-        <header className="flex items-center gap-2 border-b bg-surface h-16 px-3 md:px-8">
-          <div className="md:hidden">
+    <AppShell
+      navigation={<Navigation admin={admin} />}
+      toolbar={
+        <>
+          <div className="mobile-navigation md:hidden">
             <Drawer icon title="Navigation" trigger={<Menu />}>
               <Navigation admin={admin} />
             </Drawer>
           </div>
-          <Building2 className="hidden md:block text-muted" />
-          <span className="truncate mr-auto font-medium">
+          <span className="hidden md:grid size-9 place-items-center shrink-0 bg-raised text-muted rounded-md">
+            <Building2 className="size-[18px]" aria-hidden />
+          </span>
+          <span className="truncate mr-auto font-semibold tracking-tight">
             {user.company_name}
           </span>
           <SendFeedback signedIn />
           <ThemeButton />
+          <span aria-hidden className="hidden sm:block h-6 border-l mx-1" />
           <AccountMenu email={user.email} end={end} />
-        </header>
-        <main className="region">
-          {page ? (
-            <Admin key={page} page={page} user={user} />
-          ) : documents ? (
-            <Documents />
-          ) : (
-            <Ask />
-          )}
-        </main>
-      </div>
-    </div>
+        </>
+      }
+    >
+      {page ? (
+        <Admin key={page} page={page} user={user} />
+      ) : documents ? (
+        <Documents />
+      ) : (
+        <Ask />
+      )}
+    </AppShell>
   );
 }
 export function Shell() {

@@ -163,6 +163,7 @@ export function SignIn({ demo }: { demo?: ReactNode }) {
     );
   return (
     <Panel
+      signIn
       title="Sign in to Folio"
       description="Use your company account to continue."
       icon={ShieldCheck}
@@ -174,8 +175,12 @@ export function SignIn({ demo }: { demo?: ReactNode }) {
     >
       {demo}
       <Button asChild variant="outline" size="lg">
-        <Link to="/sso">Continue with Google or Microsoft</Link>
+        <Link to="/sso">
+          <KeyRound aria-hidden />
+          Continue with Google or Microsoft
+        </Link>
       </Button>
+      <div className="sign-in-divider">or</div>
       <Form
         label={form.watch("factor") ? "Continue" : "Sign in"}
         busy={isSubmitting}

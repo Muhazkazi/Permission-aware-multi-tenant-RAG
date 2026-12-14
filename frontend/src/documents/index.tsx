@@ -66,7 +66,7 @@ export function DocumentList({
 }) {
   return (
     <div className="@container">
-      <div className="hidden @[800px]:block bg-surface border rounded-card overflow-hidden">
+      <div className="hidden @[800px]:block floating-card overflow-hidden">
         <Table className="table-fixed">
           <thead>
             <tr>
@@ -145,7 +145,7 @@ export function DocumentList({
         {items.map((item) => (
           <button
             key={item.document_id}
-            className="bg-surface border rounded-card p-4 text-left grid gap-3 min-w-0 hover:border-control"
+            className="floating-card p-4 text-left grid gap-3 min-w-0"
             onClick={() => open(item)}
           >
             <span className="flex items-center font-medium gap-2 wrap-anywhere">

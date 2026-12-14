@@ -6,6 +6,7 @@ import {
   ShieldAlert,
   Users,
 } from "lucide-react";
+import { BentoGrid, StatTile } from "../components/ui";
 import { PageHeader } from "../components/layout";
 import type { Schema } from "../lib/session";
 import { Feedback } from "./feedback";
@@ -29,7 +30,7 @@ function Overview() {
       />
       <Results query={report}>
         {(data) => (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-8">
+          <BentoGrid className="mb-8 lg:grid-cols-[1fr_1fr_1.25fr_1.15fr]">
             {(
               [
                 ["Active users", data.users, Users, "people"],
@@ -43,21 +44,16 @@ function Overview() {
                 ["Alerts · 30 days", data.alerts, ShieldAlert, "security"],
               ] as const
             ).map(([label, value, Icon, page]) => (
-              <Link
+              <StatTile
                 key={label}
+                label={label}
+                value={value.toLocaleString()}
+                icon={Icon}
                 to={"/administration/" + page}
-                className="p-4 sm:p-5 flex flex-col justify-between gap-3 border rounded-card bg-surface text-ink hover:no-underline hover:border-control"
-              >
-                <span className="flex gap-2 items-center text-muted text-xs sm:text-sm">
-                  <Icon className="text-primary" />
-                  {label}
-                </span>
-                <span className="text-title font-semibold tabular-nums">
-                  {value.toLocaleString()}
-                </span>
-              </Link>
+                attention={page === "security" && value > 0}
+              />
             ))}
-          </div>
+          </BentoGrid>
         )}
       </Results>
       <div className="flex justify-between gap-3 items-center flex-wrap mb-4">

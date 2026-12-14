@@ -42,7 +42,7 @@ export function QuestionBox({
   return (
     <>
       <form
-        className="rounded-card border border-control bg-surface p-4 has-[textarea:focus]:outline-2 has-[textarea:focus]:outline-primary has-[textarea:focus]:outline-offset-2"
+        className="rounded-panel shadow-card border border-control bg-surface p-5 has-[textarea:focus]:outline-2 has-[textarea:focus]:outline-primary has-[textarea:focus]:outline-offset-2"
         onSubmit={(event) => {
           event.preventDefault();
           if (!stage && question) {
@@ -112,13 +112,13 @@ export function QuestionBox({
         </div>
       </form>
       {showExamples && !draft && (
-        <section className="mt-8 max-w-[448px]">
-          <h2 className="text-sm font-medium tracking-normal text-muted mb-2">
+        <section className="mt-8 grid gap-3 lg:grid-cols-3">
+          <h2 className="text-sm font-medium tracking-normal text-muted col-span-full">
             Example questions
           </h2>
           {examples.map(([Icon, text]) => (
             <Button
-              className="w-full py-3 px-2 -mx-2 text-left justify-start gap-3 text-ink font-normal"
+              className="floating-card rounded-card w-full py-4 px-4 text-left justify-start gap-3 text-ink font-normal lg:flex-col lg:items-start lg:justify-start lg:relative"
               variant="ghost"
               key={text}
               onClick={() => {
@@ -126,9 +126,9 @@ export function QuestionBox({
                 input.current?.focus();
               }}
             >
-              <Icon className="text-muted" />
+              <Icon className="size-5 text-primary" />
               {text}
-              <ArrowUpRight className="ml-auto text-muted" />
+              <ArrowUpRight className="ml-auto text-muted lg:absolute lg:right-4 lg:top-4" />
             </Button>
           ))}
         </section>
@@ -305,10 +305,7 @@ export function Ask() {
           />
         )}
         {turns.map(({ question, passages, requestId }) => (
-          <article
-            className="py-6 border-t first:pt-0 first:border-0"
-            key={requestId}
-          >
+          <article className="floating-card p-5 sm:p-6 mb-5" key={requestId}>
             <h2 className="whitespace-pre-wrap wrap-anywhere mb-4">
               {question}
             </h2>

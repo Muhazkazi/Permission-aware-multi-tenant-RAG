@@ -221,7 +221,7 @@ export function DocumentActivity() {
                 </p>
               )}
               {!valid ? (
-                <div className="rounded-card border bg-surface p-6">
+                <div className="floating-card p-6">
                   <EmptyState
                     title={doc ? "Choose both dates" : "Select a document"}
                   >
@@ -429,7 +429,7 @@ export function Security() {
           const required = data.require_admin_mfa;
           return (
             <div className="stack">
-              <section className="flex items-center gap-4 flex-wrap bg-surface border rounded-card p-5">
+              <section className="flex items-center gap-4 flex-wrap floating-card p-5">
                 <ShieldCheck className="text-primary size-6" />
                 <div className="mr-auto">
                   <h3>Two-factor authentication</h3>
@@ -462,7 +462,7 @@ export function Security() {
               </section>
               <Results query={quota}>
                 {(q) => (
-                  <section className="bg-surface border rounded-card p-5">
+                  <section className="floating-card p-5">
                     <h3>Company usage</h3>
                     <p className="text-muted mt-1">
                       Daily limits reset at midnight UTC. Reserved storage
@@ -505,7 +505,7 @@ export function Security() {
                     ? "Block external AI"
                     : "Allow external AI";
                   return (
-                    <section className="flex items-center gap-4 flex-wrap bg-surface border rounded-card p-5">
+                    <section className="flex items-center gap-4 flex-wrap floating-card p-5">
                       <ShieldCheck className="text-primary size-6" />
                       <div className="mr-auto">
                         <h3>External AI · {allowed ? "Allowed" : "Blocked"}</h3>

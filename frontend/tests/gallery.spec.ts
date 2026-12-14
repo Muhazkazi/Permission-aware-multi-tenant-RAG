@@ -88,6 +88,34 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   await expect(page.getByLabel("Company slug")).toBeFocused();
   await shot("validation", true);
   await credentials(page);
+  // Hold the synthetic response so the busy state is reproducible on fast hosts.
+  const pendingLogin = page.waitForRequest("**/auth/login");
+  let rejectLogin!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    rejectLogin = resolve;
+  });
+  await page.route(
+    "**/auth/login",
+    async (route) => {
+      await waiting;
+      await route.fulfill({ status: 401, json: {} });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await pendingLogin;
+  try {
+    await expect(
+      page.getByRole("button", { name: "Please wait…" }),
+    ).toBeDisabled();
+    await shot("sign-in-loading");
+  } finally {
+    rejectLogin();
+  }
+  await expect(page.getByRole("alert")).toContainText("Check your company");
+  await shot("sign-in-error", true);
+  await visit("/sign-in");
+  await credentials(page);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Verification code").waitFor();
@@ -174,6 +202,14 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   await page.getByText("Try again").click();
   await page.getByRole("heading", { name: "Ask" }).waitFor();
   await shot("workspace");
+  const original = await page.locator("html").getAttribute("data-theme");
+  const other = original === "dark" ? "light" : "dark";
+  await page.getByRole("button", { name: "Use " + other + " theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", other);
+  await page
+    .getByRole("button", { name: "Use " + original + " theme" })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", original!);
   await page.getByLabel("Account menu").click();
   await shot("menu");
   await page.keyboard.press("Escape");

@@ -11,6 +11,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  FloatingCard,
   Skeleton,
   Table,
   Toast,
@@ -84,15 +85,15 @@ export function AdminTable({
 }) {
   if (!rows.length)
     return (
-      <div className="bg-surface border rounded-card p-6">
+      <FloatingCard className="p-6">
         <EmptyState title={empty}>
           <p className="text-muted">{help}</p>
         </EmptyState>
-      </div>
+      </FloatingCard>
     );
   return (
     <div className="@container">
-      <div className="rounded-card border bg-surface overflow-hidden">
+      <FloatingCard className="overflow-hidden">
         <Table className="block @[760px]:table">
           <thead className="hidden @[760px]:table-header-group">
             <tr>
@@ -124,7 +125,7 @@ export function AdminTable({
             ))}
           </tbody>
         </Table>
-      </div>
+      </FloatingCard>
     </div>
   );
 }
@@ -314,9 +315,7 @@ function ActionForm({
               busy ||
               (!!task.field && (!value.trim() || value.trim() === task.initial))
             }
-            className={
-              task.danger ? "bg-danger text-on-primary hover:bg-danger/90" : ""
-            }
+            variant={task.danger ? "danger" : "default"}
           >
             {busy ? "Saving…" : task.label}
           </Button>
