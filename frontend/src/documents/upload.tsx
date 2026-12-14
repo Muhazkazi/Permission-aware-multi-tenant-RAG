@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, UploadCloud } from "lucide-react";
+import { FileCheck2, LoaderCircle, UploadCloud } from "lucide-react";
 import { Button, DialogPanel, ErrorState } from "../components/ui";
 import { ApiError, documentRequest, type Schema } from "../lib/session";
-import { ClassificationChoices, type Level, Status } from "./controls";
+import {
+  ClassificationChoices,
+  DocumentIcon,
+  type Level,
+  Status,
+} from "./controls";
 
 function media(file: File) {
   if (/\.docx$/i.test(file.name))
@@ -62,8 +67,12 @@ export function FileDrop({
       <button
         type="button"
         className={
-          "w-full text-left flex items-center gap-4 rounded-card border border-dashed p-5 hover:bg-bg " +
-          (dragging ? "bg-primary/5 border-primary" : "border-control")
+          "grid w-full justify-items-center gap-3 rounded-card border border-dashed px-3 py-5 text-center enabled:hover:border-primary enabled:hover:bg-primary/5 disabled:cursor-wait " +
+          (dragging
+            ? "bg-primary/10 border-primary ring-4 ring-primary/10"
+            : error
+              ? "bg-danger/5 border-danger"
+              : "bg-surface border-control")
         }
         onClick={() => input.current?.click()}
         onDragOver={(e) => {
@@ -77,14 +86,28 @@ export function FileDrop({
           choose(e.dataTransfer.files);
         }}
       >
-        {file ? (
-          <FileText className="size-6 text-primary" />
-        ) : (
-          <UploadCloud className="size-6 text-primary" />
-        )}
+        <span
+          aria-hidden
+          className="grid size-11 place-items-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/15"
+        >
+          {file ? (
+            <FileCheck2 className="size-6" />
+          ) : (
+            <UploadCloud className="size-6" />
+          )}
+        </span>
         <span className="min-w-0 wrap-anywhere">
-          <span className="font-medium">
-            {file ? file.name : "Drop a file here or choose a file"}
+          <span className="font-semibold">
+            {file ? (
+              file.name
+            ) : (
+              <>
+                Drop a file here or{" "}
+                <span className="text-primary underline underline-offset-4">
+                  choose a file
+                </span>
+              </>
+            )}
           </span>
           <span className="text-muted text-xs block mt-1">
             {file
@@ -175,15 +198,18 @@ export function UploadDialog({
   return (
     <DialogPanel title="Upload document" onDismiss={close} busy={busy}>
       {uploaded && state ? (
-        <div className="stack">
-          <p className="wrap-anywhere font-medium">{uploaded.name}</p>
+        <div className="documents-upload stack">
+          <p className="flex items-center gap-3 wrap-anywhere font-semibold">
+            <DocumentIcon />
+            {uploaded.name}
+          </p>
           {status.isError ? (
             <ErrorState
               message="We couldn’t check processing status."
               retry={() => status.refetch()}
             />
           ) : (
-            <div role="status" className="stack gap-2">
+            <div role="status" className="floating-card stack gap-2 p-4">
               <Status status={state} />
               <p className="text-muted">
                 {state === "ready"
@@ -196,7 +222,7 @@ export function UploadDialog({
               </p>
             </div>
           )}
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             {state === "failed" && (
               <Button variant="outline" onClick={() => setUploaded(undefined)}>
                 Choose another file
@@ -206,7 +232,7 @@ export function UploadDialog({
           </div>
         </div>
       ) : (
-        <fieldset disabled={busy} className="stack min-w-0">
+        <fieldset disabled={busy} className="documents-upload stack min-w-0">
           <FileDrop
             file={file}
             select={(value) => {
@@ -217,12 +243,17 @@ export function UploadDialog({
           />
           <ClassificationChoices value={level} onChange={setLevel} />
           {error && <ErrorState message={error} retry={upload} />}
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <Button variant="outline" onClick={close}>
               Cancel
             </Button>
-            <Button onClick={upload} disabled={!file || busy}>
-              {busy ? "Uploading…" : "Upload"}
+            <Button
+              className="min-w-24"
+              onClick={upload}
+              disabled={!file || busy}
+            >
+              {busy && <LoaderCircle aria-hidden className="animate-spin" />}
+              <span aria-live="polite">{busy ? "Uploading…" : "Upload"}</span>
             </Button>
           </div>
         </fieldset>

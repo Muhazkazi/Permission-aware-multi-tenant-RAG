@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  FileText,
+  EyeOff,
+  ShieldCheck,
   Pencil,
   Plus,
   Trash2,
@@ -22,6 +23,7 @@ import {
 import { documentRequest, type Schema } from "../lib/session";
 import {
   dateLabel,
+  DocumentIcon,
   descriptions,
   labels,
   levels,
@@ -56,10 +58,10 @@ function Picker({ grants, propose }: { grants: Grants; propose: Propose }) {
   );
   return (
     <div className="stack gap-2">
-      <div className="flex gap-2">
+      <div className="flex gap-2 max-[370px]:flex-col">
         <Select
           aria-label="Recipient type"
-          className="w-28"
+          className="w-24 shrink-0 max-[370px]:w-full"
           value={kind}
           onChange={(e) => {
             setKind(e.target.value as Kind);
@@ -84,11 +86,11 @@ function Picker({ grants, propose }: { grants: Grants; propose: Propose }) {
           retry={() => recipients.refetch()}
         />
       ) : !available || search !== term ? (
-        <Skeleton />
+        <Skeleton label="Loading recipients" />
       ) : !available.length ? (
         <p className="text-muted py-2">No matches. Try a different search.</p>
       ) : (
-        <div className="max-h-48 overflow-y-auto border rounded-md p-1">
+        <div className="max-h-48 overflow-y-auto border rounded-md bg-bg p-1">
           {available.map((item) => (
             <Button
               key={item.id}
@@ -120,11 +122,18 @@ function Picker({ grants, propose }: { grants: Grants; propose: Propose }) {
 function Access({ grants, propose }: { grants: Grants; propose: Propose }) {
   const [picker, setPicker] = useState(false);
   return (
-    <section className="stack gap-3">
-      <div className="flex justify-between items-center gap-2">
-        <h3>Who has access</h3>
+    <section
+      className="floating-card stack gap-3 p-4"
+      aria-label="Document access"
+    >
+      <div className="flex flex-wrap justify-between items-center gap-2">
+        <h3 className="flex items-center gap-2">
+          <ShieldCheck aria-hidden className="size-5 text-primary" />
+          Who has access
+        </h3>
         <Button
           variant="outline"
+          className="shrink-0 px-2.5 text-xs"
           onClick={() => setPicker(!picker)}
           aria-expanded={picker}
         >
@@ -149,12 +158,22 @@ function Access({ grants, propose }: { grants: Grants; propose: Propose }) {
         />
       )}
       {!grants.users.length && !grants.roles.length && (
-        <p className="text-muted text-xs">No additional users or roles.</p>
+        <p className="border-t pt-3 text-muted text-xs">
+          No additional users or roles.
+        </p>
       )}
       {(["users", "roles"] as const).map((kind) =>
         grants[kind].map((item) => (
-          <div key={kind + item.id} className="flex items-center gap-2">
-            {kind === "users" ? <UserRound /> : <Users />}
+          <div
+            key={kind + item.id}
+            className="flex items-center gap-3 border-t pt-3"
+          >
+            <span
+              aria-hidden
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"
+            >
+              {kind === "users" ? <UserRound /> : <Users />}
+            </span>
             <span className="mr-auto wrap-anywhere">
               {item.label}
               <span className="block text-xs text-muted">
@@ -164,6 +183,7 @@ function Access({ grants, propose }: { grants: Grants; propose: Propose }) {
             <Button
               variant="ghost"
               size="icon"
+              className="hover:text-danger hover:bg-danger/5"
               aria-label={"Remove " + item.label}
               onClick={() =>
                 propose({
@@ -191,7 +211,7 @@ function Access({ grants, propose }: { grants: Grants; propose: Propose }) {
               item.label;
         return (
           <div className="border-t pt-3 stack gap-2" key={item.id}>
-            <h3>Pending approval</h3>
+            <h3 className="text-warning">Pending approval</h3>
             <p className="wrap-anywhere">
               {item.requester} requested to {summary}.
             </p>
@@ -219,35 +239,44 @@ function Access({ grants, propose }: { grants: Grants; propose: Propose }) {
 export function DocumentDetails({ row }: { row: Row }) {
   return (
     <div className="stack gap-4">
-      <h3 className="flex items-start gap-2 wrap-anywhere">
-        <FileText className="mt-1 text-muted" />
-        {row.name}
-      </h3>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-3 items-center">
-        <dt className="text-muted">Owner</dt>
-        <dd className="wrap-anywhere">{row.owner}</dd>
-        <dt className="text-muted">Classification</dt>
-        <dd>
-          <Badge level={labels[row.classification]} />
-        </dd>
-        <dt className="text-muted">Status</dt>
-        <dd>
-          <Status status={row.status} />
-        </dd>
-        <dt className="text-muted">Updated</dt>
-        <dd>{dateLabel(row.updated_at)}</dd>
-        <dt className="text-muted">Created</dt>
-        <dd>{dateLabel(row.created_at)}</dd>
-      </dl>
+      <div className="floating-card p-4">
+        <h3 className="flex items-center gap-3 wrap-anywhere border-b pb-3 mb-4">
+          <DocumentIcon />
+          {row.name}
+        </h3>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 items-center text-right [&_dt]:text-left">
+          <dt className="text-muted">Owner</dt>
+          <dd className="wrap-anywhere">{row.owner}</dd>
+          <dt className="text-muted">Classification</dt>
+          <dd>
+            <Badge level={labels[row.classification]} />
+          </dd>
+          <dt className="text-muted">Status</dt>
+          <dd>
+            <Status status={row.status} />
+          </dd>
+          <dt className="text-muted">Updated</dt>
+          <dd>{dateLabel(row.updated_at)}</dd>
+          <dt className="text-muted">Created</dt>
+          <dd>{dateLabel(row.created_at)}</dd>
+        </dl>
+      </div>
       {!row.can_read && row.status === "ready" && (
-        <p className="text-muted">
+        <p className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 p-3 text-warning">
+          <EyeOff aria-hidden className="mt-0.5" />
           Metadata only. You can manage this document but cannot read its
           contents.
         </p>
       )}
       {!row.can_manage && (
-        <section className="border-t pt-4 stack gap-2">
-          <h3>Who has access</h3>
+        <section
+          className="floating-card p-4 stack gap-3"
+          aria-label="Document access"
+        >
+          <h3 className="flex items-center gap-2">
+            <ShieldCheck aria-hidden className="size-5 text-primary" />
+            Who has access
+          </h3>
           <p className="text-muted">{descriptions[row.classification]}</p>
         </section>
       )}
@@ -320,10 +349,10 @@ export function DocumentDrawer({
       onDismiss={close}
       busy={busy}
     >
-      <div className="stack">
+      <div className="documents-drawer stack gap-4">
         <DocumentDetails row={row} />
         {notice && (
-          <p role="status" className="text-success">
+          <p role="status" className="text-success font-medium">
             {notice}
           </p>
         )}
@@ -334,7 +363,9 @@ export function DocumentDrawer({
               retry={() => query.refetch()}
             />
           ) : !grants ? (
-            <Skeleton />
+            <div className="floating-card p-4">
+              <Skeleton label="Loading access settings" />
+            </div>
           ) : (
             <>
               {grants.sync_pending && (
@@ -395,7 +426,7 @@ export function DocumentDrawer({
                     Rename
                   </Button>
                   <Select
-                    className="flex-1 min-w-44 h-10"
+                    className="flex-1 min-w-48 text-sm"
                     aria-label="Change classification"
                     value=""
                     onChange={(e) => {
@@ -428,11 +459,10 @@ export function DocumentDrawer({
                   </Select>
                 </div>
               )}
-              <hr />
               <Access grants={grants} propose={setProposal} />
               <hr />
               <Button
-                className="self-start text-danger hover:text-danger"
+                className="self-start border-danger/80 text-danger hover:text-danger hover:bg-danger/5"
                 variant="outline"
                 onClick={() =>
                   setProposal({

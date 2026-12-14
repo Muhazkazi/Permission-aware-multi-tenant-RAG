@@ -35,6 +35,23 @@ async function search(page: Page, name: string) {
   await response;
 }
 
+// Hold one real request until the transient UI has been checked and captured.
+async function holdRequest(page: Page, path: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    path,
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  return release;
+}
+
 test("Documents gallery, upload, sharing, revoke then ask again and admin metadata", async ({
   page,
   browser,
@@ -69,8 +86,31 @@ test("Documents gallery, upload, sharing, revoke then ask again and admin metada
 
   await documents(page, "hr", company);
   await expect(page.getByText("1–10 of 12")).toBeVisible();
+  const table = page.getByRole("table", { name: "Documents" });
+  if (mobile) {
+    await expect(table).toHaveCount(0);
+    await expect(page.getByLabel("Sort by")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Owned by.*Updated/ }),
+    ).toHaveCount(10);
+  } else {
+    await expect(table.getByRole("row")).toHaveCount(11);
+    await expect(
+      table.getByRole("columnheader", { name: "Updated" }),
+    ).toHaveAttribute("aria-sort", "descending");
+    await expect(page.getByLabel("Sort by")).toBeHidden();
+  }
   await shot("list");
+  const resumeBrowse = await holdRequest(page, "**/documents/browse");
   await page.getByLabel("Next page").click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Loading documents" }),
+  ).toBeAttached();
+  await expect(
+    page.getByRole("button", { name: "Upload document" }),
+  ).toHaveCount(0);
+  await shot("loading");
+  resumeBrowse();
   await expect(page.getByText("11–12 of 12")).toBeVisible();
   await page.getByLabel("Previous page").click();
   if (mobile) await page.getByLabel("Sort by").selectOption("name");
@@ -122,10 +162,20 @@ test("Documents gallery, upload, sharing, revoke then ask again and admin metada
   await page
     .getByRole("button", { name: /Drop a file/ })
     .dispatchEvent("drop", { dataTransfer: data });
+  await expect(dialog(page).getByText("Relocation.txt")).toBeVisible();
+  const resumeUpload = await holdRequest(page, "**/documents/upload");
   await button(page, "Upload").click();
+  await expect(button(page, "Uploading…")).toBeDisabled();
+  await expect(button(page, "Cancel")).toBeDisabled();
+  await expect(button(page, "Close")).toBeDisabled();
+  await shot("uploading");
+  resumeUpload();
   await expect(dialog(page).getByText("Ready", { exact: true })).toBeVisible({
     timeout: 15000,
   });
+  await expect(dialog(page).getByRole("status")).toContainText(
+    "Your document is ready for Ask.",
+  );
   await shot("ready");
   await button(page, "Done").click();
 
@@ -135,6 +185,9 @@ test("Documents gallery, upload, sharing, revoke then ask again and admin metada
   await page.getByLabel("Document name").fill("Relocation benefits.txt");
   await button(page, "Save name").click();
   await expect(dialog(page).getByText("Relocation benefits.txt")).toBeVisible();
+  await expect(
+    dialog(page).getByRole("region", { name: "Document access" }),
+  ).toContainText("No additional users or roles.");
   await shot("drawer");
 
   await documents(employee, "employee", company);

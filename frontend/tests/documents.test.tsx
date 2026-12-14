@@ -2,14 +2,48 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
+import { Documents } from "@/documents";
+import * as session from "@/lib/session";
 import { DocumentDrawer } from "@/documents/details";
 import { ClassificationChoices } from "@/documents/controls";
 import { validateFile } from "@/documents/upload";
 import { ImpactSummary } from "@/documents/confirm";
 
-test("a shared reader sees plain text metadata without management requests or controls", () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
+test.each([false, true])(
+  "empty library respects can_upload=%s",
+  async (can_upload) => {
+    const page: session.Schema["DocumentPage"] = {
+      items: [],
+      total: 0,
+      can_upload,
+      max_upload_bytes: 1024,
+    };
+    const request = vi
+      .spyOn(session, "documentRequest")
+      .mockResolvedValue(page);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Documents />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("No documents yet")).toBeVisible();
+    expect(
+      screen.queryAllByRole("button", { name: "Upload document" }),
+    ).toHaveLength(can_upload ? 1 : 0);
+    expect(screen.queryAllByText(/Upload a DOCX/)).toHaveLength(
+      can_upload ? 1 : 0,
+    );
+    if (!can_upload)
+      expect(screen.getByText(/Documents shared with you/)).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "/documents/browse",
+      expect.objectContaining({ method: "POST" }),
+    );
+  },
+);
+
+function renderDrawer(canManage: boolean) {
   // jsdom lacks the native dialog methods. Playwright exercises the real modal.
   Object.assign(HTMLDialogElement.prototype, {
     showModal(this: HTMLDialogElement) {
@@ -19,19 +53,19 @@ test("a shared reader sees plain text metadata without management requests or co
       this.open = false;
     },
   });
-  const name = "<b>Handbook</b>";
+
   render(
     <QueryClientProvider client={new QueryClient()}>
       <DocumentDrawer
         close={vi.fn()}
         changed={vi.fn()}
         row={{
-          name,
+          name: "<b>Handbook</b>",
           document_id: "example",
           owner: "owner@example.test",
           classification: "confidential",
           status: "ready",
-          can_manage: false,
+          can_manage: canManage,
           can_read: true,
           content_type: "application/pdf",
           created_at: "2026-04-01T12:00:00",
@@ -40,9 +74,58 @@ test("a shared reader sees plain text metadata without management requests or co
       />
     </QueryClientProvider>,
   );
-  expect(screen.getByText(name).querySelector("b")).toBeNull();
+}
+
+test.each([false, true])(
+  "the drawer only offers review when can_approve=%s",
+  async (can_approve) => {
+    const grants: session.Schema["GrantView"] = {
+      document_id: "example",
+      classification: "confidential",
+      role_ids: [],
+      user_ids: [],
+      users: [],
+      roles: [],
+      sync_pending: false,
+      pending_approvals: [
+        {
+          id: "request",
+          requester_id: "owner",
+          requester: "owner@example.test",
+          kind: "classification",
+          value: "internal",
+          label: "Internal",
+          expires_at: "2026-04-04T12:00:00",
+          can_approve,
+        },
+      ],
+    };
+    const request = vi
+      .spyOn(session, "documentRequest")
+      .mockResolvedValue(grants);
+    renderDrawer(true);
+    expect(await screen.findByText("Pending approval")).toBeVisible();
+    expect(
+      screen.queryAllByRole("button", { name: "Review request" }),
+    ).toHaveLength(can_approve ? 1 : 0);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "/documents/example/grants",
+      expect.anything(),
+    );
+  },
+);
+
+test("a shared reader sees plain text metadata without management requests or controls", () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  renderDrawer(false);
+  expect(screen.getByText("<b>Handbook</b>").querySelector("b")).toBeNull();
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
+  expect(
+    screen.getByRole("region", { name: "Document access" }),
+  ).toHaveTextContent("Only the owner and people granted access.");
   expect(fetch).not.toHaveBeenCalled();
 });
 

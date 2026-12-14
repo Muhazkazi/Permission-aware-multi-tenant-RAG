@@ -1,5 +1,11 @@
 import { useEffect, useId, useState } from "react";
-import { CheckCircle2, CircleAlert, Clock, LoaderCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleAlert,
+  Clock,
+  FileText,
+  LoaderCircle,
+} from "lucide-react";
 import { Badge } from "../components/ui";
 import { documentRequest, type Schema } from "../lib/session";
 
@@ -26,6 +32,17 @@ export const statuses = {
   failed: "Failed",
   deleted: "Deleted",
 };
+export function DocumentIcon() {
+  return (
+    <span
+      className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"
+      aria-hidden
+    >
+      <FileText className="size-[19px]" />
+    </span>
+  );
+}
+
 export function Status({ status }: { status: Row["status"] }) {
   const Icon = {
     ready: CheckCircle2,
@@ -42,7 +59,11 @@ export function Status({ status }: { status: Row["status"] }) {
     deleted: "text-muted",
   }[status];
   return (
-    <span className={"inline-flex items-center gap-2 " + color}>
+    <span
+      className={
+        "inline-flex items-center gap-1.5 text-xs font-semibold " + color
+      }
+    >
       <Icon
         aria-hidden
         className={status === "processing" ? "animate-spin" : ""}
@@ -61,14 +82,17 @@ export function ClassificationChoices({
 }) {
   const group = useId();
   return (
-    <fieldset className="stack gap-3">
-      <legend className="mb-3 font-medium">Classification</legend>
+    <fieldset className="stack min-w-0 gap-2">
+      <legend className="mb-2 font-semibold">Classification</legend>
       {levels.map((level) => (
-        <label key={level} className="flex gap-3 items-start cursor-pointer">
+        <label
+          key={level}
+          className="flex gap-3 items-start rounded-xl border bg-surface p-3 cursor-pointer hover:border-control has-checked:border-primary has-checked:bg-primary/5"
+        >
           <input
             type="radio"
             name={group}
-            className="mt-1 size-4 accent-primary"
+            className="mt-1 size-4 shrink-0 accent-primary"
             value={level}
             checked={level === value}
             onChange={() => onChange(level)}
