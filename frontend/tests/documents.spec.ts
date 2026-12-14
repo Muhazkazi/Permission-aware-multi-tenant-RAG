@@ -194,7 +194,7 @@ test("Documents gallery, upload, sharing, revoke then ask again and admin metada
   await expect(button(page, "Remove employee@example.test")).toHaveCount(0);
   await ask();
   await expect(
-    employee.getByText("No information found in documents you can access"),
+    employee.getByText("No information found", { exact: true }),
   ).toBeVisible();
   await employee.context().close();
 

@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 const question = "What is the annual leave allowance?";
 const quote = "The annual leave allowance is 24 working days.";
-const empty = "No information found in documents you can access";
+const empty = "No information found";
 const source = /Source 1.*Leave policy.txt/;
 
 async function signIn(page: Page, name: string, slug: string) {
@@ -43,6 +43,12 @@ test("HR, employee and admin access, revoke then ask again with the same session
   await signIn(hr, "hr", slug);
   await send(hr);
   const citation = hr.getByRole("button", { name: source });
+  await expect(
+    hr
+      .getByRole("article")
+      .getByText("Confidential", { exact: true })
+      .filter({ visible: true }),
+  ).toBeVisible();
   await citation.click();
   const drawer = hr.getByRole("dialog");
   await expect(drawer.getByText("Confidential")).toBeVisible();
@@ -90,6 +96,10 @@ test("HR, employee and admin access, revoke then ask again with the same session
     true,
   );
   await expect(page.getByText(empty)).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(page.getByRole("article")).not.toContainText(
+    /access|permission|restricted|hidden|confidential/i,
+  );
   await expect(page.getByText(quote)).toHaveCount(0);
   await expect(page.getByRole("button", { name: source })).toHaveCount(0);
   await expect(page.locator("dialog")).not.toContainText("Leave policy.txt");

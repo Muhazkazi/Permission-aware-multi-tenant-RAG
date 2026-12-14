@@ -26,6 +26,52 @@ test("Ask keeps the verified quote separate from the written claim", () => {
   );
 });
 
+test("Ask gives the same neutral guidance without an answer or citations", () => {
+  const { container } = render(<Answer passages={[]} />);
+  expect(screen.getByText("No information found")).toBeVisible();
+  expect(screen.getByText(/Try rephrasing/)).toBeVisible();
+  expect(container).not.toHaveTextContent(
+    /access|permissions?|hidden|restricted|classified|denied/i,
+  );
+  expect(container.querySelector("button, dialog, mark")).toBeNull();
+});
+
+test("Ask pairs each citation number with its file, classification and quote", () => {
+  const { container } = render(
+    <Answer
+      passages={[
+        {
+          number: 2,
+          filename: "Leave.pdf",
+          classification: "internal",
+          quote: "Request leave online.",
+        },
+        {
+          number: 1,
+          filename: "Calendar.txt",
+          classification: "public",
+          quote: "Check the calendar.",
+        },
+      ]}
+    />,
+  );
+  for (const [number, file, label, quote] of [
+    ["2", "Leave.pdf", "Internal", "Request leave online."],
+    ["1", "Calendar.txt", "Public", "Check the calendar."],
+  ]) {
+    const chip = screen.getByRole("button", {
+      name: (name) =>
+        name.replace(/,\s*/, ", ") === "Source " + number + ", " + file,
+    });
+    expect(chip).toHaveTextContent(number);
+    const row = chip.parentElement!;
+    expect(row.querySelector("dialog mark")).toHaveTextContent(quote);
+    expect(row.querySelector("dialog")).toHaveTextContent(label);
+    expect(row.querySelector(":scope > span")).toHaveTextContent(label);
+  }
+  expect(container.querySelectorAll("dialog")).toHaveLength(2);
+});
+
 test("Ask renders source names and verified passages as plain text", () => {
   const quote = "<b>Untrusted</b> [another/0]";
   const filename = "<em>Policy</em>.txt";

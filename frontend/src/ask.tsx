@@ -7,9 +7,15 @@ import {
   FileText,
   House,
   Receipt,
-  SearchX,
+  ChevronRight,
+  Quote,
+  Search,
+  TextSearch,
+  PenLine,
   Square,
 } from "lucide-react";
+import { AskMark } from "./ask-mark";
+import "./ask.css";
 import { PageHeader } from "./components/layout";
 import { Badge, Button, Drawer, ErrorState, Skeleton } from "./components/ui";
 import { ask, type Schema } from "./lib/session";
@@ -42,7 +48,7 @@ export function QuestionBox({
   return (
     <>
       <form
-        className="rounded-panel shadow-card border border-control bg-surface p-5 has-[textarea:focus]:outline-2 has-[textarea:focus]:outline-primary has-[textarea:focus]:outline-offset-2"
+        className="ask-composer rounded-panel bg-surface shadow-float border border-control p-4 sm:p-6"
         onSubmit={(event) => {
           event.preventDefault();
           if (!stage && question) {
@@ -59,7 +65,7 @@ export function QuestionBox({
           placeholder="Ask a question about your documents…"
           rows={3}
           maxLength={4096}
-          className="block w-full min-h-20 resize-y text-base leading-6 placeholder:text-muted outline-none"
+          className="block w-full min-h-24 resize-y text-base sm:text-lg leading-7 placeholder:text-muted outline-none"
           value={draft}
           readOnly={!!stage}
           onChange={(event) => setDraft(event.target.value)}
@@ -74,27 +80,37 @@ export function QuestionBox({
             }
           }}
         />
-        <div className="flex items-center justify-between gap-3 mt-3">
+        <div className="flex items-center justify-between gap-3 mt-4 border-t pt-4">
           {stage ? (
-            <span role="status" id={hint}>
+            <span
+              role="status"
+              id={hint}
+              className="ask-progress flex items-center gap-2 font-medium text-primary"
+            >
+              {stage === "searching" ? (
+                <TextSearch aria-hidden className="size-5" />
+              ) : (
+                <PenLine aria-hidden className="size-5" />
+              )}
               {stage === "searching"
                 ? "Searching your documents…"
                 : "Preparing your answer…"}
             </span>
           ) : (
             <span className="text-muted text-xs" id={hint}>
-              Enter to send{" "}
+              <kbd>Enter</kbd> to send{" "}
               <span aria-hidden className="hidden sm:inline">
                 ·{" "}
               </span>
               <span className="block sm:inline">
-                Shift+Enter for a new line
+                <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
               </span>
             </span>
           )}
           {stage ? (
             <Button
               key="cancel"
+              className="shrink-0 min-h-11"
               type="button"
               variant="outline"
               onClick={() => {
@@ -105,20 +121,25 @@ export function QuestionBox({
               <Square /> Cancel
             </Button>
           ) : (
-            <Button key="ask" type="submit" disabled={!question}>
-              <ArrowUp /> Ask
+            <Button
+              key="ask"
+              type="submit"
+              className="min-h-11 px-5 rounded-xl shrink-0"
+              disabled={!question}
+            >
+              Ask <ArrowUp aria-hidden className="size-[18px]" />
             </Button>
           )}
         </div>
       </form>
       {showExamples && !draft && (
-        <section className="mt-8 grid gap-3 lg:grid-cols-3">
-          <h2 className="text-sm font-medium tracking-normal text-muted col-span-full">
+        <section className="ask-examples mt-7 sm:mt-9 grid gap-3 sm:gap-4 lg:grid-cols-3">
+          <h2 className="text-sm font-semibold tracking-normal text-muted col-span-full">
             Example questions
           </h2>
           {examples.map(([Icon, text]) => (
             <Button
-              className="floating-card rounded-card w-full py-4 px-4 text-left justify-start gap-3 text-ink font-normal lg:flex-col lg:items-start lg:justify-start lg:relative"
+              className="floating-card rounded-card w-full py-4 px-4 sm:p-5 text-left justify-start gap-3 text-ink font-medium lg:flex-col lg:items-start lg:gap-4 lg:relative"
               variant="ghost"
               key={text}
               onClick={() => {
@@ -126,9 +147,11 @@ export function QuestionBox({
                 input.current?.focus();
               }}
             >
-              <Icon className="size-5 text-primary" />
+              <span className="grid size-9 shrink-0 place-items-center bg-primary/10 text-primary rounded-xl">
+                <Icon aria-hidden className="size-[18px]" />
+              </span>
               {text}
-              <ArrowUpRight className="ml-auto text-muted lg:absolute lg:right-4 lg:top-4" />
+              <ArrowUpRight className="ml-auto text-muted lg:absolute lg:right-5 lg:top-7" />
             </Button>
           ))}
         </section>
@@ -151,62 +174,80 @@ type Evidence = {
   quote: string;
 };
 
+function Citation({ source }: { source: Evidence }) {
+  const { number, filename, classification, quote } = source;
+  const label = levels[classification];
+  return (
+    <div className="ask-citation flex flex-wrap items-center gap-2.5 mt-4">
+      <Drawer
+        side="right"
+        title={"Source " + number}
+        trigger={
+          <>
+            <span className="sr-only">Source {number}, </span>
+            <span
+              aria-hidden
+              className="grid place-items-center size-6 shrink-0 text-xs font-semibold bg-primary text-on-primary rounded-full"
+            >
+              {number}
+            </span>
+            <span className="truncate">{filename}</span>
+            <ChevronRight aria-hidden className="text-primary" />
+          </>
+        }
+      >
+        <div className="flex items-start gap-3 border-y py-6">
+          <span className="grid place-items-center shrink-0 size-11 bg-primary/10 text-primary rounded-xl">
+            <FileText className="size-5" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <h3 className="wrap-anywhere mb-2">{filename}</h3>
+            <Badge level={label} />
+          </div>
+        </div>
+        <h3 className="flex items-center gap-2 mt-7 mb-4 text-sm font-semibold">
+          <Quote aria-hidden className="text-primary" />
+          Quoted passage
+        </h3>
+        <blockquote className="floating-card p-5 text-base leading-8 whitespace-pre-wrap wrap-anywhere">
+          <mark className="bg-primary/15 text-ink box-decoration-clone px-1 py-1 rounded-sm">
+            {quote}
+          </mark>
+        </blockquote>
+      </Drawer>
+      <Badge level={label} />
+    </div>
+  );
+}
+
 export function Answer({ passages }: { passages: Evidence[] }) {
   if (!passages.length)
     return (
       <div className="flex items-start gap-3">
-        <SearchX className="size-5 text-muted mt-1" aria-hidden />
+        <span className="grid place-items-center shrink-0 size-11 bg-primary/10 text-primary rounded-xl">
+          <Search aria-hidden className="size-5" />
+        </span>
         <div>
-          <p className="text-base leading-7">
-            No information found in documents you can access
-          </p>
-          <p className="mt-1 text-muted">
-            Try a different keyword or a more specific question.
+          <p className="text-base font-semibold">No information found</p>
+          <p className="mt-1 text-muted leading-6">
+            Try rephrasing your question or adding a specific keyword.
           </p>
         </div>
       </div>
     );
   return (
     <div className="stack">
-      {passages.map(
-        ({ number, quote, claim, classification, filename }, index) => (
-          <div className="min-w-0" key={index}>
-            <p className="text-base leading-7 whitespace-pre-wrap wrap-anywhere mb-3">
-              {claim ?? quote}
-            </p>
-            <Drawer
-              side="right"
-              title={"Source " + number}
-              trigger={
-                <>
-                  <span className="sr-only">Source {number}, </span>
-                  <span
-                    aria-hidden
-                    className="grid place-items-center size-5 shrink-0 text-xs bg-primary text-on-primary rounded-md"
-                  >
-                    {number}
-                  </span>
-                  <FileText className="text-muted" />
-                  <span className="truncate">{filename}</span>
-                </>
-              }
-            >
-              <div className="border-y py-5 stack gap-3 items-start">
-                <h3 className="wrap-anywhere max-w-full">{filename}</h3>
-                <Badge level={levels[classification]} />
-              </div>
-              <h3 className="text-muted text-sm mt-6 mb-3 font-medium">
-                Quoted passage
-              </h3>
-              <blockquote className="text-base leading-7 whitespace-pre-wrap wrap-anywhere">
-                <mark className="bg-primary/10 text-ink box-decoration-clone py-1">
-                  {quote}
-                </mark>
-              </blockquote>
-            </Drawer>
-          </div>
-        ),
-      )}
+      {passages.map((source, index) => (
+        <div
+          className="min-w-0 border-t pt-5 first:border-0 first:pt-0"
+          key={index}
+        >
+          <p className="text-base leading-7 whitespace-pre-wrap wrap-anywhere">
+            {source.claim ?? source.quote}
+          </p>
+          <Citation source={source} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -280,11 +321,20 @@ export function Ask() {
   }
 
   return (
-    <div className="reading mx-auto">
-      <PageHeader
-        title="Ask"
-        description="Find answers in documents you can access."
-      />
+    <div className="ask-page mx-auto max-w-[820px]">
+      <div
+        className={
+          turns.length
+            ? "ask-heading flex items-center gap-3 mb-6"
+            : "ask-heading ask-intro text-center mb-7 sm:mb-9 sm:mt-6"
+        }
+      >
+        <AskMark />
+        <PageHeader
+          title="Ask"
+          description="Ask a question and check the sources behind each answer."
+        />
+      </div>
       <QuestionBox
         draft={draft}
         setDraft={(value) => {
@@ -296,21 +346,31 @@ export function Ask() {
         stage={stage}
         showExamples={!turns.length && !stage && !failed}
       />
-      <div className="mt-8" aria-live="polite">
-        {stage && <Skeleton label="Waiting for an answer" />}
+      <div className="mt-6 grid grid-cols-1 gap-5" aria-live="polite">
+        {stage && (
+          <div className="ask-pending floating-card p-6">
+            <Skeleton label="Waiting for an answer" />
+          </div>
+        )}
         {failed && (
-          <ErrorState
-            message="We couldn’t get an answer."
-            retry={() => submit(failed)}
-          />
+          <div className="floating-card p-5">
+            <ErrorState
+              message="We couldn’t get an answer."
+              retry={() => submit(failed)}
+            />
+          </div>
         )}
         {turns.map(({ question, passages, requestId }) => (
-          <article className="floating-card p-5 sm:p-6 mb-5" key={requestId}>
-            <h2 className="whitespace-pre-wrap wrap-anywhere mb-4">
+          <article className="ask-turn floating-card" key={requestId}>
+            <h2 className="whitespace-pre-wrap wrap-anywhere text-lg sm:text-xl px-5 py-4 sm:px-7 sm:py-5 border-b">
               {question}
             </h2>
-            <Answer passages={passages} />
-            <RateAnswer requestId={requestId} />
+            <div className="px-5 py-5 sm:px-7 sm:py-6">
+              <Answer passages={passages} />
+            </div>
+            <div className="border-t px-5 sm:px-7 pb-3">
+              <RateAnswer requestId={requestId} />
+            </div>
           </article>
         ))}
       </div>

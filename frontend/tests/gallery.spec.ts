@@ -257,29 +257,58 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   await send.click();
   await page.getByRole("alert").waitFor();
   await shot("ask-error");
+  // Pause only this fixture's NDJSON body. The real client still selects
+  // the generating state from the response headers, without a timer.
+  await page.evaluate(() => {
+    const read = Response.prototype.text;
+    Response.prototype.text = async function () {
+      if (this.headers.get("Content-Type") === "application/x-ndjson") {
+        Response.prototype.text = read;
+        await new Promise<void>((resolve) =>
+          window.addEventListener("release-answer", () => resolve(), {
+            once: true,
+          }),
+        );
+      }
+      return read.call(this);
+    };
+  });
   const quote =
     "Submit your expense report in the travel portal within 30 days of your trip. Attach an itemized receipt for each expense.";
   await page.route(
     "**/rag/query",
     (route) =>
       route.fulfill({
-        json: {
-          request_id: crypto.randomUUID(),
-          citations: [
-            {
-              chunk_id: "a",
-              filename: "Travel and expenses.pdf",
-              classification: "internal",
-            },
-          ],
-          passages: [{ chunk_id: "a", quote }],
-        },
+        contentType: "application/x-ndjson",
+        body:
+          JSON.stringify({ stage: "generating" }) +
+          "\n" +
+          JSON.stringify({
+            request_id: crypto.randomUUID(),
+            citations: [
+              {
+                chunk_id: "a",
+                filename: "Travel and expenses.pdf",
+                classification: "internal",
+              },
+            ],
+            passages: [{ chunk_id: "a", quote }],
+          }),
       }),
     { times: 1 },
   );
   await page.getByText("Try again").click();
+  await expect(page.getByText("Preparing your answer…")).toBeVisible();
+  await expect(page.getByText("Searching your documents…")).toHaveCount(0);
+  await expect(box).not.toBeEditable();
+  await shot("ask-generating");
+  await page.evaluate(() => window.dispatchEvent(new Event("release-answer")));
   const citation = page.getByRole("button", { name: /Source 1/ });
   await expect(citation).toBeVisible();
+  await expect(
+    page.getByText("Internal", { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Preparing your answer…")).toHaveCount(0);
   await shot("ask-answer");
   await citation.click();
   await expect(page.getByRole("dialog").locator("mark")).toHaveText(quote);
@@ -300,10 +329,13 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   );
   await box.fill("Can I get an extension?");
   await box.press("Enter");
-  await page
-    .getByText("No information found in documents you can access")
-    .waitFor();
+  await page.getByText("No information found", { exact: true }).waitFor();
   await expect(page.getByRole("article")).toHaveCount(2);
+  const latest = page.getByRole("article").first();
+  await expect(latest.getByRole("button", { name: /Source/ })).toHaveCount(0);
+  await expect(latest).not.toContainText(
+    /access|permission|restricted|hidden/i,
+  );
   await shot("ask-no-results", true);
   await page.getByLabel("Account menu").click();
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();

@@ -71,7 +71,7 @@ test("Demo access, private ratings and company feedback review", async ({
     await expect(button(person, "Helpful")).toBeVisible();
   }
   await expect(
-    page.getByText("No information found in documents you can access"),
+    page.getByText("No information found", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(/118,450/)).toHaveCount(0);
   await expect(hr.getByText(/118,450/).first()).toBeVisible();
