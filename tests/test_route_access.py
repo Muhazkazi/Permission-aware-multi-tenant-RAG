@@ -130,6 +130,7 @@ def test_public_routes_and_invalid_capabilities(client, credentials, monkeypatch
 
     monkeypatch.setattr(get_settings(), "demo_mode", True)
     demo = FastAPI()
+    demo.dependency_overrides.update(app.dependency_overrides)
     demo.include_router(demo_router)
     with TestClient(demo) as demo_client:
         for key, (body, status) in PUBLIC.items():

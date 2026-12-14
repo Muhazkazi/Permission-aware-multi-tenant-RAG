@@ -1,5 +1,5 @@
 import sys
-from datetime import timedelta, timezone
+from datetime import timedelta
 from secrets import token_urlsafe
 from unittest.mock import Mock
 from urllib.parse import urlsplit
@@ -18,7 +18,7 @@ from app.core.tokens import create_access_token, verify_access_token
 from app.db.models import AdminAuditLog, LoginSession, RefreshCredential, Tenant, User
 from app.integrations.mail import get_mailer
 from app.main import app
-from app.services import auth_limits
+from app.services import auth_limits, auth_sessions
 from app.services.auth_sessions import digest, now
 from app.services.browser_auth import CSRF, REFRESH
 from scripts import company
@@ -210,7 +210,9 @@ def test_new_password_policy_every_entry(browser, creds, password):
 
 
 @pytest.mark.parametrize("mandatory", [True, False])
-def test_mfa_enrollment_login_replay_and_recovery(browser, creds, mandatory, sessions):
+def test_mfa_enrollment_login_replay_and_recovery(
+    browser, creds, mandatory, sessions, monkeypatch
+):
     old = login(browser, creds)
     uid = browser.get("/auth/me", headers=old).json()["user_id"]
     if mandatory:
@@ -224,7 +226,10 @@ def test_mfa_enrollment_login_replay_and_recovery(browser, creds, mandatory, ses
     assert setup.status_code == 200
     key = setup.json()["secret"]
     otp = pyotp.TOTP(key)
-    earlier = otp.at(now().replace(tzinfo=timezone.utc) - timedelta(seconds=30))
+    # Keep the verifier and both codes in sync across the confirmation request.
+    timestamp = 1_800_000_000
+    monkeypatch.setattr(auth_sessions, "time", Mock(time=lambda: timestamp))
+    earlier = otp.at(timestamp - otp.interval)
     confirmed = browser.post("/auth/mfa/confirm", json=dict(creds, code=earlier))
     assert confirmed.status_code == 200
     codes = confirmed.json()["recovery_codes"]
@@ -233,7 +238,7 @@ def test_mfa_enrollment_login_replay_and_recovery(browser, creds, mandatory, ses
         user = db.get(User, uid)
         assert user.totp_secret != key and codes[0] not in user.recovery_hashes
     assert browser.post("/auth/login", json=creds).status_code == 401
-    fresh = otp.now()
+    fresh = otp.at(timestamp)
     login(browser, dict(creds, code=fresh))
     assert browser.post("/auth/login", json=dict(creds, code=fresh)).status_code == 401
     recovered = login(browser, dict(creds, code=codes[0]))
