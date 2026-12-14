@@ -71,4 +71,5 @@ def charge(group: str, dimension: str, value: str, limit: int):
 
 
 def account_limit(group: str, company: str, account: str):
-    charge(group, "account", company + "/" + account, ACCOUNT_LIMIT)
+    prefix = sha256(company.casefold().encode()).hexdigest()
+    charge(group, "account:" + prefix, company + "/" + account, ACCOUNT_LIMIT)

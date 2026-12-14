@@ -1,6 +1,6 @@
 """Collect explicit feedback and expose a minimal tenant-only review queue."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -11,8 +11,10 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.api.deps import get_current_tenant_principal
 from app.api.routes.management import DB, Admin, Limit, Offset
+from app.core.config import get_settings
 from app.core.principal import AuthenticatedPrincipal
 from app.db.models import Feedback, RetrievalAuditLog
+from app.services.auth_sessions import now
 from app.services.management import admin_transaction
 
 router = APIRouter(tags=["feedback"])
@@ -107,7 +109,11 @@ def list_feedback(
     offset: Offset = 0,
 ) -> FeedbackPage:
     with admin_transaction(db, admin) as scope:
-        filters = [Feedback.tenant_id == scope.tenant.id]
+        filters = [
+            Feedback.tenant_id == scope.tenant.id,
+            Feedback.created_at
+            >= now() - timedelta(days=get_settings().feedback_retention_days),
+        ]
         for column, value in (
             (Feedback.kind, kind),
             (Feedback.status, status),
@@ -146,7 +152,12 @@ def review_feedback(
     with admin_transaction(db, admin) as scope:
         row = db.scalar(
             select(Feedback)
-            .where(Feedback.tenant_id == scope.tenant.id, Feedback.id == feedback_id)
+            .where(
+                Feedback.tenant_id == scope.tenant.id,
+                Feedback.id == feedback_id,
+                Feedback.created_at
+                >= now() - timedelta(days=get_settings().feedback_retention_days),
+            )
             .with_for_update()
         )
         if row is None:

@@ -7,6 +7,8 @@ services:
     ports:
       - "${API_HOST_BIND:-0.0.0.0}:${API_HOST_PORT:-8000}:8000"
     environment: &app-environment
+      QUERY_RETENTION_DAYS: ${QUERY_RETENTION_DAYS:-30}
+      FEEDBACK_RETENTION_DAYS: ${FEEDBACK_RETENTION_DAYS:-90}
       SEARCH_CONCURRENCY: ${SEARCH_CONCURRENCY:-10}
       MONITORING_ENABLED: ${MONITORING_ENABLED:-true}
       APP_ENV: ${APP_ENV:-development}

@@ -109,7 +109,9 @@ class Management:
 
 
 @contextmanager
-def company_transaction(session: Session, tid: str, actor: str) -> Iterator[Management]:
+def company_transaction(
+    session: Session, tid: str, actor: str, *, closure=False
+) -> Iterator[Management]:
     # Auth/token lookup may have established an older REPEATABLE READ snapshot.
     # Only scalar IDs cross this boundary. The first statement in the fresh
     # transaction serializes all management writes, including bootstrap/accept.
@@ -125,7 +127,7 @@ def company_transaction(session: Session, tid: str, actor: str) -> Iterator[Mana
         tenant = session.scalar(
             select(Tenant).where(Tenant.id == tid).with_for_update()
         )
-        if tenant is None:
+        if tenant is None or (tenant.closure_state and not closure):
             raise ManagementError(404, "Company not found.")
         yield Management(session, tenant, actor)
 

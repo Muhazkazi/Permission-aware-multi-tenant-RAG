@@ -49,7 +49,7 @@ jobs:
         run: ruff check .
 
       - name: Test adversarial leakage
-        run: pytest -q tests/test_adversarial_leakage.py
+        run: pytest -q tests/test_adversarial_leakage.py tests/test_route_access.py tests/test_privacy.py
 
       - name: Run full test suite
         run: pytest -q

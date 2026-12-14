@@ -13,6 +13,7 @@ from app.db.models.document_user_permission import DocumentUserPermission
 from app.db.models.feedback import Feedback
 from app.db.models.management import AdminAuditLog, DocumentApproval, Invitation
 from app.db.models.quota import Counter, Reservation
+from app.db.models.retained_query import RetainedQuery
 from app.db.models.role import Role
 from app.db.models.security import SecurityAlert
 from app.db.models.session import LoginSession, RefreshCredential
@@ -40,6 +41,7 @@ __all__ = [
     "DocumentPermission",
     "DocumentUserPermission",
     "RetrievalAuditLog",
+    "RetainedQuery",
     "Role",
     "SecurityAlert",
     "Tenant",

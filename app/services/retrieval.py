@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core import telemetry
 from app.core.config import get_settings
 from app.core.principal import AuthenticatedPrincipal
-from app.db.models import RetrievalAuditLog, SecurityAlert
+from app.db.models import RetainedQuery, RetrievalAuditLog, SecurityAlert
 from app.schemas.retrieval import SearchHit, SearchRequest
 from app.services.document_service import search_page
 from app.services.embeddings import Embeddings
@@ -59,7 +59,6 @@ def retrieve(
         "user_id": user_id,
         "details_json": details,
         "query_hash": sha256(request.query.encode()).hexdigest(),
-        "query_text": request.query,
     }
 
     def log_error(event: str, **fields) -> None:
@@ -85,7 +84,18 @@ def retrieve(
             chunk_id=chunk_id,
         )
 
-    def persist_alerts():
+    def persist_evidence():
+        # Flush the parent first. The expiring copy and all evidence share
+        # the same mandatory commit, including on the error path.
+        session.flush()
+        session.add(
+            RetainedQuery(
+                request_id=request_id,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                content=request.query,
+            )
+        )
         session.add_all(
             SecurityAlert(
                 tenant_id=tenant_id,
@@ -165,7 +175,7 @@ def retrieve(
                     retrieved_chunk_ids=[h.chunk_id for h in hits],
                 )
             )
-            persist_alerts()
+            persist_evidence()
             session.commit()
         return request_id, hits
     except Exception as error:
@@ -178,7 +188,7 @@ def retrieve(
                     **audit_fields, outcome="error", retrieved_chunk_ids=[]
                 )
             )
-            persist_alerts()
+            persist_evidence()
             session.commit()
         except Exception as audit_error:
             log_error(

@@ -203,7 +203,11 @@ def test_spreadsheet_prefix(value):
     assert spreadsheet_cell(value) == "'" + value
 
 
-def test_custom_range_and_audited_safe_csv(authorized, admin, sessions, credentials):
+def test_custom_range_and_audited_safe_csv(
+    authorized, admin, sessions, credentials, monkeypatch
+):
+    # The fixed historical fixture must be inside the query visibility window.
+    monkeypatch.setattr("app.api.routes.audit.now", lambda: datetime(2025, 1, 4))
     client = authorized
     uid, _ = admin
     doc = upload(client)

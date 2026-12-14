@@ -39,7 +39,7 @@ if (-not (Select-String -Path .env -Pattern '^SSO_ENCRYPTION_KEY=' -Quiet)) {
 }
 ```
 
-Rebuild and migrate to `20261214_0016` before use. Replace every older API
+Rebuild and migrate to the current head before use. Replace every older API
 instance before enforcing SSO. Redis 7 is used for short-lived one-use
 proofs. The API must reach the provider's HTTPS token and signing-key
 endpoints. The operator process needs a trusted DNS resolver.

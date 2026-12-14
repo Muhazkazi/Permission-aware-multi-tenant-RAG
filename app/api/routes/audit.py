@@ -9,10 +9,18 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 
 from app.api.routes.management import DB, Admin
-from app.db.models import Document, DocumentChunk, RetrievalAuditLog, User
+from app.core.config import get_settings
+from app.db.models import (
+    Document,
+    DocumentChunk,
+    RetainedQuery,
+    RetrievalAuditLog,
+    User,
+)
+from app.services.auth_sessions import now
 from app.services.management import admin_transaction
 
 router = APIRouter(prefix="/audit", tags=["audit"])
@@ -65,7 +73,25 @@ def entries(session, tenant, document_id, period):
         )
     )
     rows = (
-        select(RetrievalAuditLog, User.email)
+        select(
+            RetrievalAuditLog,
+            User.email,
+            case(
+                (
+                    RetrievalAuditLog.created_at
+                    >= now() - timedelta(days=get_settings().query_retention_days),
+                    func.coalesce(RetainedQuery.content, RetrievalAuditLog.query_text),
+                )
+            ),
+        )
+        .outerjoin(
+            RetainedQuery,
+            and_(
+                RetainedQuery.request_id == RetrievalAuditLog.id,
+                RetainedQuery.tenant_id == RetrievalAuditLog.tenant_id,
+                RetainedQuery.user_id == RetrievalAuditLog.user_id,
+            ),
+        )
         .join(RetrievalAuditLog.user)
         .where(
             RetrievalAuditLog.tenant_id == tenant,
@@ -74,7 +100,7 @@ def entries(session, tenant, document_id, period):
         )
         .order_by(RetrievalAuditLog.created_at.desc(), RetrievalAuditLog.id.desc())
     )
-    for row, email in session.execute(rows.execution_options(yield_per=256)):
+    for row, email, content in session.execute(rows.execution_options(yield_per=256)):
         details = row.details_json or {}
         if "documents" in details:
             chunks = details["documents"].get(document_id, [])
@@ -90,7 +116,7 @@ def entries(session, tenant, document_id, period):
                 outcome=row.outcome,
                 chunk_ids=chunks,
                 model=details.get("model"),
-                query_text=row.query_text,
+                query_text=content,
             )
 
 

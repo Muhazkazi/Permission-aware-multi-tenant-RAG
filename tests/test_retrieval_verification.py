@@ -15,6 +15,7 @@ from app.db.models import (
     DocumentChunk,
     DocumentPermission,
     DocumentUserPermission,
+    RetainedQuery,
     RetrievalAuditLog,
     Role,
     User,
@@ -302,6 +303,8 @@ def test_unexpected_failures_are_logged_and_fail_closed(
         with sessions() as session:
             audit = session.scalars(select(RetrievalAuditLog)).one()
             assert audit.outcome == "error" and audit.id == records[0]["request_id"]
-            assert audit.query_text == "private question"
+            assert audit.query_text is None
+            retained = session.get_one(RetainedQuery, audit.id)
+            assert retained.content == "private question"
     assert "sensitive exception details" not in caplog.text
     assert "private question" not in caplog.text

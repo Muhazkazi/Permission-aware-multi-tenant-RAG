@@ -38,6 +38,7 @@ class Tenant(Base):
         DateTime(), nullable=False, server_default=func.now(), onupdate=func.now()
     )
 
+    closure_state: Mapped[str | None] = mapped_column(String(12))
     require_admin_mfa: Mapped[bool] = mapped_column(Boolean, server_default=false())
     allow_external_ai: Mapped[bool] = mapped_column(Boolean, server_default=false())
 

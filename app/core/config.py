@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     app_name: str = "Permission-Aware Multi-Tenant RAG API"
     app_env: str = "development"
     demo_mode: bool = False
+    query_retention_days: PositiveInt = 30
+    feedback_retention_days: PositiveInt = 90
+    operational_log_retention_days: PositiveInt = 30
+    audit_retention_days: PositiveInt = 365
+    backup_retention_days: PositiveInt = 30
     monitoring_enabled: bool = False
     search_concurrency: int = Field(10, ge=1, le=100)
     alert_recipient: str = "operations@example.test"

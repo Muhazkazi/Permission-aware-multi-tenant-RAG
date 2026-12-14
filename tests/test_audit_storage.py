@@ -9,7 +9,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import DBAPIError
 
-from app.db.models import RetrievalAuditLog
+from app.db.models import RetainedQuery, RetrievalAuditLog
 from app.db.session import create_database_engine
 from tests.test_retrieval import authorized as authorized
 
@@ -41,7 +41,8 @@ def test_audit_is_append_only(authorized, sessions, operation, interface):
 
     with sessions() as session:
         row = session.get_one(RetrievalAuditLog, row_id)
-        assert row.query_text == question
+        assert row.query_text is None
+        assert session.get_one(RetainedQuery, row_id).content == question
         assert row.query_hash == sha256(question.encode()).hexdigest()
 
 

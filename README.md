@@ -3,8 +3,22 @@
 This document-assistant API supports private TXT, PDF and DOCX uploads, tenant-scoped
 search, and grounded answers with citations to authorized documents.
 
-See the [architecture](docs/architecture.md) for the data model and trust
-boundaries, and the [product build guide](docs/build-guide.md) for planned phases.
+For uploads, start the [Docker stack](#docker), apply migrations and
+[provision a company](#company-provisioning-and-tenant-administration).
+Use the [browser setup](frontend/README.md) for the React client or the
+[local setup](#local-setup-powershell) for API development.
+See the [architecture](docs/architecture.md) and [build guide](docs/build-guide.md).
+
+## Product tour
+
+![Desktop Ask with a cited answer from a sample expense policy](docs/screenshots/ask-answer.png)
+
+| Sign in | Browse documents | Check a citation |
+|---|---|---|
+| ![Mobile company sign-in](docs/screenshots/sign-in.png) | ![Dark mode document cards](docs/screenshots/documents-list.png) | ![Mobile source quotation](docs/screenshots/ask-source.png) |
+
+These browser test captures use synthetic data. See the [review notes](docs/final-review.md)
+for accessibility coverage and remaining checks.
 
 ## How a question is answered
 
@@ -16,7 +30,7 @@ flowchart LR
     Q --> Fresh[End first transaction and read fresh SQL snapshot]
     Fresh --> SQL[Independent access check, then hydrate approved text]
     SQL --> Rank[Optional fusion of verified results]
-    Rank --> Audit[Commit retrieval audit]
+    Rank --> Audit[Commit audit and expiring question in one transaction]
     Audit -->|commit succeeds| LLM[Generate locally or check company policy before HTTP]
     Audit -->|commit fails| Stop[Return 503]
     LLM --> Answer[Validate claims, quotes and citations and record usage]
@@ -39,6 +53,16 @@ Only approved chunk text enters the answer context. The API commits its
 append-only audit entry before releasing hits or calling the generator.
 
 ## Benchmark & Security Results
+
+**Phase 13 verification, December 14, 2026.** Local pytest reported **612 passed,
+9 warnings**. Vitest and Playwright each reported **28 passed**. The
+[test record](docs/final-review.md) describes the route-access gate, isolated
+Docker lifecycle rehearsal and review limits.
+
+The December 14 local run of `python -m scripts.run_benchmarks --format json --samples 100`
+observed **0 leaking responses in 594 counted requests** with temporary SQLite,
+in-memory Qdrant and the local generator. This is the search and answer matrix
+for the three-company corpus. The separate route-access tests cover the full API.
 
 **Leakage matrix, December 12, 2026.** The local run of
 `python -m scripts.run_benchmarks --format json --samples 100` observed
@@ -116,7 +140,7 @@ including SQL commit, vector ACL sync and the next request.
 ### Run the demo and evaluation
 
 The current seed contains three companies, nine personas and twelve documents,
-including finance instructions. The dated figures above use the earlier corpus.
+including finance instructions. The December 12 matrix used the earlier corpus.
 
 After installing the project with its dev dependencies, run from the checkout:
 
@@ -229,6 +253,28 @@ docker compose exec -T api python -m scripts.feedback_totals
 This prints one JSON object with total submissions and separate counts by
 kind, vote, reason and status. It selects no comments, queries or identifiers.
 There is no global web endpoint. Keep small-sample counts internal.
+
+## Privacy and company closure
+
+Use the [operator runbook](docs/privacy-operations.md) for company export,
+irreversible closure, retention jobs and restore precautions. Run
+`python -m scripts.privacy --help` from a trusted checkout. Provision a separate
+operator account and verify all storage targets before running a job.
+Export and closure require drained writers. Closure disables the company
+and revokes sessions before removing vectors, originals, company cache keys
+and mutable SQL records. Retry an interrupted closure with the same company ID.
+
+Configured retention is **30 days** for questions and operational logs,
+**90 days** for feedback, **365 days** for audit review and **30 days** for
+backups. Schedule expiry jobs separately. Existing audit rows are immutable.
+Older plaintext questions can remain in them beyond the visibility window.
+Audit retirement is a [privileged job design](docs/privacy-operations.md#separate-privileged-audit-retirement-design).
+The backup operator must configure expiry and replay closures before restoring service.
+
+Read the [threat model](docs/threat-model.md), [security checklist](docs/security-checklist.md)
+and drafts for [privacy](docs/legal/privacy-notice.md), [terms](docs/legal/terms.md),
+[data processing](docs/legal/data-processing-agreement.md) and
+[external processors](docs/legal/external-processors.md) before deployment.
 
 ## Limitations & Production Roadmap
 
@@ -545,8 +591,9 @@ Every page winner goes through this check, even below the global cutoff.
 Only verified tenant chunks are loaded as text. Dense search merges the
 verified results by score and returns the global top hits. Each
 discarded hit produces an ERROR security event correlated with the audit row
-by request ID. The audit records the validated query text, SHA-256 hash, outcome, returned chunk IDs
-and dropped count before results are released or passed to the model.
+by request ID. The audit records the SHA-256 query hash, outcome, returned chunk IDs
+and dropped count. A separate expiring row holds the validated question.
+Both commit before results are released or passed to the model.
 Verification or audit failures return HTTP 503.
 
 Set `HYBRID_SEARCH=true` to enable keyword retrieval for search and Ask.
@@ -637,9 +684,11 @@ if the progress stream has already started.
 the tenant's `admin` role. The response lists retrieval events newest first.
 Each entry includes the audit UUID as its request ID, timestamp, requesting
 user, action, retrieval outcome, model, chunk IDs for that document and
-`query_text`. Only this report and its audited tenant-admin CSV export expose the
-stored query. Entries written before revision `20261130_0006` return `null` for that
-field. The response instructs caches to use `no-store`. A RAG
+`query_text`. This report, its audited tenant-admin CSV export and the offline
+company export include available questions within the retention window.
+The API returns `null` for expired or absent questions, including entries
+written before revision `20261130_0006`. The response instructs caches to use
+`no-store`. A RAG
 event records context retrieved for the configured model before generation
 begins. Older search entries resolve their chunk IDs using the current registry.
 The time window accepts 1–365 days. Use `limit` (1–500) and `offset` to page
@@ -838,7 +887,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
 docker compose build api worker parser scanner
 docker compose up -d --wait mysql redis qdrant
-docker compose run --rm --no-deps api alembic upgrade 20261214_0016
+docker compose run --rm --no-deps api alembic upgrade 20261214_0017
 docker compose up -d api worker
 ```
 
@@ -879,12 +928,15 @@ leases and storage charges.
 Revision `20261214_0016` adds per-company OIDC registrations, identity
 links and SSO enforcement. Existing companies keep their login behavior.
 Replace all older API instances before enforcing company sign-in.
+Revision `20261214_0017` adds closure state and a tenant- and user-bound
+question table. Stop old writers before migrating. Existing audits remain
+unchanged. Downgrade is blocked once questions or closure state exist.
 
 ```powershell
 docker compose build api worker parser scanner
 docker compose stop api worker
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261214_0016
+docker compose run --rm --no-deps api alembic upgrade 20261214_0017
 docker compose up -d --no-build --force-recreate api worker
 ```
 

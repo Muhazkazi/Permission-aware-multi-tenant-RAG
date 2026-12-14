@@ -1,0 +1,12 @@
+# Data processing agreement outline
+
+**DRAFT - needs lawyer review**
+
+Complete the parties, signatures, jurisdiction, dates, contacts, role allocation and precedence against the service order. If applicable, review [Regulation (EU) 2016/679, Article 28 and Chapter V](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng/) with counsel. Applicability and transfer mechanisms remain open.
+
+1. **Instructions and scope.** Record the controller, processor and any independent purposes. Limit processing to documented instructions for the contract term, return period and agreed residual retention. Define escalation for unlawful instructions, compelled disclosure and government requests.
+2. **Annex A.** Cover employees, contractors and people named in uploaded material. List contact and authentication data, organizational roles, files, extracted passages, vectors, questions, comments, usage and audit metadata. Describe hosting, scanning, search, generation, reporting, support, return and erasure. Agree on exclusions or explicit authorization for sensitive categories. Specify regions and transfer safeguards.
+3. **Annex B.** Bind staff to confidentiality and least privilege. Review [technical evidence and gaps](../security-checklist.md), tenant isolation, encryption in transit and at rest, key custody, incident handling, logging, availability, restoration tests and periodic reassessment. Obtain deployment evidence before promising controls.
+4. **Annex C.** Attach the completed [supplier register](external-processors.md). Define prior authorization, notice period, objection process, equivalent obligations, onward transfers, deletion receipts and responsibility for suppliers. Require explicit approval before external generation or secondary use.
+5. **Assistance.** Identify request intake, verification, response deadlines, controller instructions, impact assessments, consultations, compliance records and independent audit rights. Specify incident notification triggers, timing, contacts, known impact, mitigation, preservation and follow-up reports.
+6. **End of processing.** Agree on return or removal, encrypted delivery, evidence of completion and exception handling. Targets are 30 days for question text, operational logs and backups, 90 for feedback and 365 for audits. Resolve historical plaintext and evidence retirement before committing to deadlines. Document legal holds, isolated copies and [restore replay](../privacy-operations.md). Confirm actual supplier schedules and how customers receive proof.

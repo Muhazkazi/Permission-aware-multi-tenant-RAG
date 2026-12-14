@@ -1,7 +1,7 @@
 # Architecture and product boundaries
 
 The current product is a FastAPI document assistant with MySQL 8.4, Qdrant
-1.20.2 and a private filesystem. Swagger UI is its interactive client. The
+1.20.2, Redis and a private filesystem. React and Swagger UI are its clients. The
 [build guide](build-guide.md) starts a new product roadmap on top of this
 working backend.
 
@@ -42,7 +42,9 @@ tenant data. The browser is an untrusted client.
 | `documents`, `document_chunks` | Documents have a same-tenant owner, classification, metadata and private storage key. Chunks reference their tenant and document and store ordered text, hash, token count and a unique Qdrant point ID. |
 | `document_permissions`, `document_user_permissions` | Each read grant links a document to a role or user. Composite foreign keys require document and recipient to share a tenant. |
 | `feedback` | A report belongs to its authenticated author and tenant. A rating also references the same author’s committed RAG audit via a composite foreign key. The admin projection excludes author and request IDs, queries, answers and sources. Only status can change. Review operations create separate admin audit events. The operator CLI aggregates fixed categories across companies. |
-| `retrieval_audit_logs` | An append-only row records tenant, user, time, query hash, nullable query text, outcome, returned IDs and retrieval details. The row ID correlates security alerts. The tenant-admin document activity endpoint exposes the stored question. Database triggers reject updates and deletes. Schema owners retain DDL privileges. |
+| `retrieval_audit_logs` | An append-only row records tenant, user, time, query hash, outcome, returned IDs and retrieval details. The row ID correlates security alerts. Only legacy rows may contain plaintext. Database triggers reject updates and deletes. Schema owners retain DDL privileges. |
+| `retained_queries` | A composite tenant, user and request reference binds each question to its audit. Both commit together. Admin activity and CSV apply the visibility cutoff to new and legacy questions. The operator expires separate copies. |
+| Offline operator | Export collects allowlisted SQL fields, ready originals and registered vectors. Closure commits an access fence, clears external stores and removes mutable SQL data. Pseudonymous foreign-key anchors preserve immutable history. |
 
 ## Phase 0 verification
 
@@ -68,7 +70,7 @@ per-run credentials.
 | 10 · Deployment | Separate migration and runtime DB identities, isolate networks, configure HTTPS, rotate secrets, encrypt backups and test restores. A schema owner can truncate audit tables or remove triggers, so production runtime privileges on audit tables should be limited to SELECT and INSERT. |
 | 11 · Monitoring and speed (implemented) | [Private dashboards, notifications and measured load results](phase-11.md). The query path uses bounded positive ID filters and independently verifies all page winners before global ranking. |
 | 12 · Company sign-in (implemented) | [Operator-configured Google and Microsoft OIDC](company-sso.md) uses PKCE, DNS-verified domains and company-scoped issuer and subject links. Local sessions, MFA and SQL roles remain authoritative. |
-| 13 · Privacy | Add retention, export and closure. The rule against logging query text must be reconciled with the existing sensitive database audit and the guide's expandable query view. Operational logs omit query and document text. Changing audit retention or implementing privileged purges requires an explicit policy decision. |
+| 13 · Privacy | [Export, closure and expiry](privacy-operations.md) run offline. Audit retirement is a separate design. See the [threat model](threat-model.md) and [verification record](final-review.md). |
 
 The guide reserves real company data for the security review milestone. See
 the [README](../README.md) for configuration, operational limits and benchmark

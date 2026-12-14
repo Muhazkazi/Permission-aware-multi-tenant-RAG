@@ -50,8 +50,8 @@ class SSOFinish(Input):
 
 
 def remember(response, purpose, data, state=""):
-    cookie = token_urlsafe(32)
-    key = purpose + ":" + digest(cookie + "." + state)
+    cookie = digest(data["tenant"]) + "." + token_urlsafe(32)
+    key = purpose + ":" + cookie[:64] + ":" + digest(cookie + "." + state)
     payload = oidc.cipher().encrypt(json.dumps([key, data]).encode())
     if not auth_limits.backend().set(key, payload, ex=TTL, nx=True):
         raise denied()
@@ -70,7 +70,7 @@ def consume(request, purpose, state=""):
     cookie = request.cookies.get(purpose)
     if not cookie or len(cookie) > 128:
         raise denied()
-    key = purpose + ":" + digest(cookie + "." + state)
+    key = purpose + ":" + cookie[:64] + ":" + digest(cookie + "." + state)
     payload = auth_limits.backend().getdel(key)
     if not payload:
         raise denied()
