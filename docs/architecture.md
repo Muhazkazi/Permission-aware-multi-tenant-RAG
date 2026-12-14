@@ -67,7 +67,8 @@ per-run credentials.
 | 9 · File processing (implemented) | Offline scanning and isolated parsing, shared quota enforcement, admin usage and dry-run reconciliation. |
 | 10 · Deployment | Separate migration and runtime DB identities, isolate networks, configure HTTPS, rotate secrets, encrypt backups and test restores. A schema owner can truncate audit tables or remove triggers, so production runtime privileges on audit tables should be limited to SELECT and INSERT. |
 | 11 · Monitoring and speed (implemented) | [Private dashboards, notifications and measured load results](phase-11.md). The query path uses bounded positive ID filters and independently verifies all page winners before global ranking. |
-| 12–13 · SSO and privacy | Add tenant-configured OIDC, retention, export and closure. The rule against logging query text must be reconciled with the existing sensitive database audit and the guide's expandable query view. Operational logs omit query and document text. Changing audit retention or implementing privileged purges requires an explicit policy decision. |
+| 12 · Company sign-in (implemented) | [Operator-configured Google and Microsoft OIDC](company-sso.md) uses PKCE, DNS-verified domains and company-scoped issuer and subject links. Local sessions, MFA and SQL roles remain authoritative. |
+| 13 · Privacy | Add retention, export and closure. The rule against logging query text must be reconciled with the existing sensitive database audit and the guide's expandable query view. Operational logs omit query and document text. Changing audit retention or implementing privileged purges requires an explicit policy decision. |
 
 The guide reserves real company data for the security review milestone. See
 the [README](../README.md) for configuration, operational limits and benchmark

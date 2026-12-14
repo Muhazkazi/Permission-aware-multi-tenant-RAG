@@ -9,7 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.tokens import create_access_token
-from app.db.models import LoginSession, RefreshCredential, Tenant, UserRole
+from app.db.models import (
+    LoginSession,
+    RefreshCredential,
+    SSOPolicy,
+    Tenant,
+    User,
+    UserRole,
+)
 from app.schemas.auth import TokenResponse
 from app.services import auth_service
 from app.services.auth_limits import account_limit
@@ -27,7 +34,7 @@ def denied():
 
 
 @contextmanager
-def credential_scope(db, data):
+def credential_scope(db, data, *, login):
     account_limit("login", data.company_slug, data.email)
     tid = db.scalar(select(Tenant.id).where(Tenant.slug == data.company_slug))
     password = data.password.get_secret_value()
@@ -42,9 +49,17 @@ def credential_scope(db, data):
         except auth_service.AuthenticationError:
             scope.record("login.denied", tid)
         else:
-            scope.actor = user.id
-            yield scope, user
-            return
+            policy = db.get(SSOPolicy, tid) if login else None
+            if policy and not (
+                user.id == policy.break_glass_id
+                and user.totp_enabled
+                and db.scalar(scope.admins().where(User.id == user.id))
+            ):
+                scope.record("login.denied", user.id)
+            else:
+                scope.actor = user.id
+                yield scope, user
+                return
     raise denied()
 
 

@@ -40,7 +40,7 @@ def demo_login(
     )
     # Password verification, account throttling and session issuance are the
     # same as ordinary sign-in. A preset can never name an arbitrary account.
-    with credential_scope(db, credentials) as (scope, user):
+    with credential_scope(db, credentials, login=True) as (scope, user):
         if (
             scope.tenant.id != stable_id(company, "tenant")
             or user.id != stable_id(company, "user/" + persona)

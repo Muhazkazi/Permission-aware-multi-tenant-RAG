@@ -23,7 +23,7 @@ from app.services.capacity import disks
 log = logging.getLogger("uvicorn.telemetry")
 BUCKETS = (1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000)
 PREFIX = "rag:ops:v1:"
-LOGIN_ROUTES = ("/auth/login", "/auth/demo/login")
+LOGIN_ROUTES = ("/auth/login", "/auth/demo/login", "/auth/sso/finish")
 
 
 @dataclass

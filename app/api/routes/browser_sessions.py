@@ -21,7 +21,7 @@ from app.api.deps import get_current_principal
 from app.core.config import get_settings
 from app.core.passwords import hash_password, verify_password
 from app.core.principal import AuthenticatedPrincipal
-from app.db.models import Tenant, User
+from app.db.models import SSOPolicy, Tenant, User
 from app.db.session import get_db_session
 from app.integrations.mail import InvitationMailer, get_mailer
 from app.schemas.auth import TokenResponse
@@ -88,7 +88,7 @@ def change_password(data: ChangePassword, principal: Principal, db: DB) -> None:
 
 @router.post("/mfa/setup")
 def setup_mfa(data: Credentials, db: DB) -> dict[str, str]:
-    with credential_scope(db, data) as (scope, user):
+    with credential_scope(db, data, login=False) as (scope, user):
         if user.totp_enabled:
             raise HTTPException(409, "Already enrolled.")
         secret = pyotp.random_base32()
@@ -104,7 +104,7 @@ def setup_mfa(data: Credentials, db: DB) -> dict[str, str]:
 
 @router.post("/mfa/confirm")
 def confirm_mfa(data: ConfirmFactor, db: DB) -> dict[str, list[str]]:
-    with credential_scope(db, data) as (scope, user):
+    with credential_scope(db, data, login=False) as (scope, user):
         if not user.totp_enabled and verify_factor(user, data.code.get_secret_value()):
             codes = [token_urlsafe(18) for _ in range(8)]
             user.totp_enabled = True
@@ -120,6 +120,9 @@ def confirm_mfa(data: ConfirmFactor, db: DB) -> dict[str, list[str]]:
 def disable_mfa(data: DisableFactor, principal: Principal, db: DB) -> None:
     with bearer_scope(db, principal) as (scope, user):
         account_limit("login", scope.tenant.slug, user.email)
+        policy = db.get(SSOPolicy, scope.tenant.id)
+        if policy and policy.break_glass_id == user.id:
+            raise HTTPException(403, "Emergency admins require a second factor.")
         if scope.tenant.require_admin_mfa and db.scalar(
             scope.admins().where(User.id == user.id)
         ):

@@ -20,6 +20,7 @@ from app.db.models import (
     Invitation,
     LoginSession,
     Role,
+    SSOPolicy,
     Tenant,
     User,
     UserRole,
@@ -99,6 +100,9 @@ class Management:
         )
 
     def protect_last_admin(self, uid: str):
+        policy = self.db.get(SSOPolicy, self.tenant.id)
+        if policy and policy.break_glass_id == uid:
+            raise ManagementError(409, "Replace the emergency admin first.")
         ids = self.db.scalars(self.admins()).all()
         if ids == [uid]:
             raise ManagementError(409, "The company must retain an active admin.")

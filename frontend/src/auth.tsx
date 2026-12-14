@@ -173,6 +173,9 @@ export function SignIn({ demo }: { demo?: ReactNode }) {
       }
     >
       {demo}
+      <Button asChild variant="outline" size="lg">
+        <Link to="/sso">Continue with Google or Microsoft</Link>
+      </Button>
       <Form
         label={form.watch("factor") ? "Continue" : "Sign in"}
         busy={isSubmitting}
@@ -461,6 +464,7 @@ export function SetPassword({
       }
       footer={back}
     >
+      {invite && <Link to="/sso">Accept with Google or Microsoft</Link>}
       <Form
         label={invite ? "Accept invitation" : "Reset password"}
         busy={isSubmitting}

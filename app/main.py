@@ -17,6 +17,7 @@ from app.api.routes.management import invites
 from app.api.routes.management import router as management_router
 from app.api.routes.rag import router as rag_router
 from app.api.routes.retrieval import router as retrieval_router
+from app.api.routes.sso import router as sso_router
 from app.api.routes.upload import router as upload_router
 from app.core.config import get_settings
 from app.core.demo import COMPANIES, PRESETS
@@ -31,6 +32,7 @@ settings = get_settings()
 app = FastAPI(title=settings.app_name, version=settings.app_version)
 app.include_router(auth_router)
 app.include_router(sessions_router)
+app.include_router(sso_router)
 app.include_router(audit_router)
 app.include_router(rag_router)
 app.include_router(retrieval_router)

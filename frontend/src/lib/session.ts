@@ -117,6 +117,9 @@ export function refresh() {
 export function login(credentials: Schema["LoginRequest"]) {
   return beginSession(() => submit("/auth/login", credentials));
 }
+export function finishSSO(code?: string) {
+  return beginSession(() => submit("/auth/sso/finish", { code }));
+}
 export function demoLogin(preset: string) {
   return beginSession(() =>
     request<Schema["TokenResponse"]>("/auth/demo/login", {

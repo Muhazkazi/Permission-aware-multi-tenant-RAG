@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://127.0.0.1:6379/0"
     public_origin: str = "http://127.0.0.1:8000"
     trusted_proxy_ip: str | None = None
+    sso_encryption_key: SecretStr | None = None
     mfa_encryption_key: SecretStr | None = None
     smtp_host: str = "127.0.0.1"
     smtp_port: int = Field(default=1025, ge=1, le=65535)
@@ -131,6 +132,8 @@ class Settings(BaseSettings):
             )
         if self.trusted_proxy_ip:
             ip_address(self.trusted_proxy_ip)
+        if self.sso_encryption_key:
+            Fernet(self.sso_encryption_key.get_secret_value().encode())
         if self.mfa_encryption_key:
             Fernet(self.mfa_encryption_key.get_secret_value().encode())
         if production:

@@ -838,7 +838,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and replace the MySQL password placeholders and JWT secret.
 docker compose build api worker parser scanner
 docker compose up -d --wait mysql redis qdrant
-docker compose run --rm --no-deps api alembic upgrade 20261213_0015
+docker compose run --rm --no-deps api alembic upgrade 20261214_0016
 docker compose up -d api worker
 ```
 
@@ -876,14 +876,24 @@ adds append-only usage records. Downgrade is blocked to preserve this history.
 Revision `20261213_0015` adds quota counters and reservations. Stop all old
 API and worker processes first. Downgrade is blocked to protect outstanding
 leases and storage charges.
+Revision `20261214_0016` adds per-company OIDC registrations, identity
+links and SSO enforcement. Existing companies keep their login behavior.
+Replace all older API instances before enforcing company sign-in.
 
 ```powershell
 docker compose build api worker parser scanner
 docker compose stop api worker
 docker compose up -d --no-deps --wait mysql
-docker compose run --rm --no-deps api alembic upgrade 20261213_0015
+docker compose run --rm --no-deps api alembic upgrade 20261214_0016
 docker compose up -d --no-build --force-recreate api worker
 ```
+
+## Google and Microsoft sign-in
+
+See [Company sign-in](docs/company-sso.md) for registration, DNS verification,
+encrypted secrets, invitations, linking existing accounts and requiring SSO
+with a local MFA-protected emergency admin. Deactivation in Folio revokes
+access immediately. Provider removal applies at the next provider sign-in.
 
 ## Company provisioning and tenant administration
 

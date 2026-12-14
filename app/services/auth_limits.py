@@ -14,6 +14,8 @@ ACCOUNT_LIMIT = 12
 IP_LIMIT = 90
 GROUPS = {
     "/auth/login": "login",
+    "/auth/sso/start": "sso",
+    "/auth/sso/finish": "sso",
     "/auth/demo/login": "login",
     "/auth/mfa/disable": "login",
     "/auth/mfa/setup": "login",

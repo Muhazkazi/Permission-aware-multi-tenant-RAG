@@ -23,7 +23,7 @@ def login(
 ) -> TokenResponse:
     """Verify tenant-scoped credentials and issue a short-lived access token."""
 
-    with credential_scope(session, credentials) as (scope, user):
+    with credential_scope(session, credentials, login=True) as (scope, user):
         verified = bool(
             user.totp_enabled
             and credentials.code

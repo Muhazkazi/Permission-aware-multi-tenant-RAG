@@ -16,12 +16,16 @@ from app.db.models.quota import Counter, Reservation
 from app.db.models.role import Role
 from app.db.models.security import SecurityAlert
 from app.db.models.session import LoginSession, RefreshCredential
+from app.db.models.sso import SSOIdentity, SSOPolicy, SSOProvider
 from app.db.models.tenant import Tenant
 from app.db.models.user import User
 from app.db.models.user_role import UserRole
 from app.db.models.vector_index import VectorIndex
 
 __all__ = [
+    "SSOIdentity",
+    "SSOPolicy",
+    "SSOProvider",
     "Counter",
     "Reservation",
     "AIUsage",

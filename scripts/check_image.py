@@ -25,11 +25,12 @@ assert find_spec("parser_worker") is None
 os.chdir("/app")
 assert (
     ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
-    == "20261213_0015"
+    == "20261214_0016"
 )
 for module in (
     "app.worker",
     "scripts.company",
+    "scripts.sso",
     "scripts.feedback_totals",
     "scripts.change_read_grant",
     "scripts.change_classification",
