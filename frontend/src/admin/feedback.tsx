@@ -1,3 +1,4 @@
+import { Bug, MessageSquareText, Lightbulb } from "lucide-react";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { PageHeader } from "../components/layout";
@@ -5,9 +6,17 @@ import { Button, Select } from "../components/ui";
 import { adminRequest, cache, type Schema } from "../lib/session";
 import { reasons } from "../feedback";
 import { Time } from "./activity";
-import { AdminTable, Results, size, Stepper, useReport } from "./shared";
+import {
+  identifier,
+  AdminTable,
+  Results,
+  size,
+  Stepper,
+  useReport,
+} from "./shared";
 
 const kinds = { answer: "Answer", product: "Product", bug: "Bug" };
+const icons = { answer: MessageSquareText, product: Lightbulb, bug: Bug };
 const votes = { up: "Helpful", down: "Not helpful" };
 const statuses = { new: "New", reviewed: "Reviewed", resolved: "Resolved" };
 const filters = [
@@ -46,11 +55,15 @@ export function Feedback() {
         title="Feedback"
         description="Review answer ratings, product suggestions and bug reports from your company."
       />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+      <div className="admin-filters grid grid-cols-2 @[720px]/admin:grid-cols-4 gap-3 mb-4">
         {filters.map(([key, label, options]) => (
-          <label key={key} className="grid gap-2 font-medium">
+          <label
+            key={key}
+            className="grid min-w-0 gap-1.5 text-xs font-semibold text-muted"
+          >
             {label}
             <Select
+              className="font-normal text-ink"
               value={values[key] ?? ""}
               onChange={(e) => {
                 setPage(0);
@@ -97,45 +110,55 @@ export function Feedback() {
             <AdminTable
               head={["Received (UTC)", "Type", "Comment", "Status"]}
               shortLabels={{ "Received (UTC)": "Date (UTC)" }}
-              rows={items.map((item) => ({
-                id: item.id,
-                cells: [
-                  <Time value={item.created_at} />,
-                  <div className="min-w-28">
-                    <span className="font-medium">{kinds[item.kind]}</span>
-                    {item.vote && (
-                      <p className="text-muted">
-                        {votes[item.vote]}
-                        {item.reason && " · " + reasons[item.reason]}
-                      </p>
-                    )}
-                  </div>,
-                  item.comment ? (
-                    <p className="whitespace-pre-wrap">{item.comment}</p>
-                  ) : (
-                    <span className="text-muted">No comment</span>
-                  ),
-                  <Select
-                    aria-label="Review status"
-                    className="w-auto"
-                    value={
-                      update.isPending && update.variables.id === item.id
-                        ? update.variables.status
-                        : item.status
-                    }
-                    disabled={update.isPending}
-                    onChange={(e) =>
-                      update.mutate({ id: item.id, status: e.target.value })
-                    }
-                  >
-                    {Object.entries(statuses).map(([key, label]) => (
-                      <option key={key} value={key}>
-                        {label}
-                      </option>
-                    ))}
-                  </Select>,
-                ],
-              }))}
+              rows={items.map((item) => {
+                const Icon = icons[item.kind];
+                const rating = item.vote
+                  ? votes[item.vote] +
+                    (item.reason ? " · " + reasons[item.reason] : "")
+                  : "";
+                return {
+                  id: item.id,
+                  expand: identifier(1, "Report ID", item.id),
+                  cells: [
+                    <Time value={item.created_at} />,
+                    <span className="text-ink">
+                      <span className="inline-flex items-center gap-2 font-semibold">
+                        <Icon aria-hidden className="text-primary" />
+                        {kinds[item.kind]}
+                      </span>
+                      {item.vote && (
+                        <span className="block font-normal text-muted mt-1 text-xs">
+                          {rating}
+                        </span>
+                      )}
+                    </span>,
+                    item.comment ? (
+                      <p className="whitespace-pre-wrap">{item.comment}</p>
+                    ) : (
+                      <span className="text-muted">No comment</span>
+                    ),
+                    <Select
+                      aria-label="Review status"
+                      className="w-auto text-sm"
+                      value={
+                        update.isPending && update.variables.id === item.id
+                          ? update.variables.status
+                          : item.status
+                      }
+                      disabled={update.isPending}
+                      onChange={(e) =>
+                        update.mutate({ id: item.id, status: e.target.value })
+                      }
+                    >
+                      {Object.entries(statuses).map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </Select>,
+                  ],
+                };
+              })}
               empty="No feedback here"
               help={
                 page

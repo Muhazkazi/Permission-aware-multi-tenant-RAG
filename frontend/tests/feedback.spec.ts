@@ -132,6 +132,15 @@ test("Demo access, private ratings and company feedback review", async ({
     0,
   );
   await shot(admin, "feedback");
+  await admin.screenshot({
+    path: folder + "admin-feedback.png",
+    animations: "disabled",
+  });
+  const reportId = row.getByRole("button", { name: /Report ID for Answer/ });
+  await reportId.click();
+  await expect(reportId).toHaveAttribute("aria-expanded", "true");
+  await expect(admin.getByText(record.id, { exact: true })).toBeVisible();
+  await reportId.click();
   await admin
     .getByRole("combobox", { name: "Rating", exact: true })
     .selectOption("down");

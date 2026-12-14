@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { Download, ShieldCheck, TriangleAlert } from "lucide-react";
+import {
+  CircleCheck,
+  Cpu,
+  Download,
+  FileSearch,
+  ListFilter,
+  ShieldCheck,
+  ShieldX,
+  TriangleAlert,
+} from "lucide-react";
+import { CompanyUsage, TokenUsage } from "./charts";
 import { PageHeader } from "../components/layout";
 import {
   Button,
@@ -13,6 +23,7 @@ import {
 import { ApiError, downloadReport, type Schema } from "../lib/session";
 import {
   AdminTable,
+  identifier,
   Results,
   size,
   Stepper,
@@ -26,7 +37,7 @@ export function Time({ value }: { value: string }) {
   return (
     <time
       dateTime={date.toISOString()}
-      className="tabular-nums whitespace-nowrap"
+      className="inline-flex flex-wrap items-baseline gap-x-2 tabular-nums text-[13px]"
     >
       {date.toLocaleDateString("en-GB", {
         day: "numeric",
@@ -34,9 +45,7 @@ export function Time({ value }: { value: string }) {
         year: "numeric",
         timeZone: "UTC",
       })}
-      <span className="text-muted ml-2">
-        {date.toISOString().slice(11, 19)}
-      </span>
+      <span className="text-muted">{date.toISOString().slice(11, 19)}</span>
     </time>
   );
 }
@@ -143,11 +152,12 @@ export function DocumentActivity() {
             <div className="stack">
               <fieldset
                 disabled={download === "busy"}
-                className="flex flex-col sm:flex-row gap-3 min-w-0"
+                className="admin-filters flex flex-col sm:flex-row gap-3 min-w-0"
               >
+                <FileSearch aria-hidden className="admin-filter-icon" />
                 <Select
                   aria-label="Document"
-                  className="max-w-lg"
+                  className="sm:flex-1"
                   value={doc}
                   onChange={(e) => {
                     setDoc(e.target.value);
@@ -221,8 +231,9 @@ export function DocumentActivity() {
                 </p>
               )}
               {!valid ? (
-                <div className="floating-card p-6">
+                <div className="floating-card admin-empty">
                   <EmptyState
+                    icon={FileSearch}
                     title={doc ? "Choose both dates" : "Select a document"}
                   >
                     <span className="text-muted">
@@ -253,25 +264,27 @@ export function DocumentActivity() {
                             <span
                               className={
                                 r.outcome === "success"
-                                  ? "text-success"
+                                  ? "inline-flex items-center gap-1.5 text-success"
                                   : "text-muted"
                               }
                             >
+                              {r.outcome === "success" && (
+                                <CircleCheck aria-hidden />
+                              )}
                               {actionName(r.outcome)}
                             </span>,
-                            r.query_text ? (
-                              <details className="max-w-sm">
-                                <summary className="cursor-pointer text-primary font-medium py-1">
-                                  View query
-                                </summary>
-                                <p className="mt-2 border-l-2 border-primary pl-3 text-ink whitespace-pre-wrap">
-                                  {r.query_text}
-                                </p>
-                              </details>
-                            ) : (
-                              "Unavailable"
-                            ),
+                            r.query_text ? "View query" : "Unavailable",
                           ],
+                          expand: r.query_text
+                            ? {
+                                column: 4,
+                                content: (
+                                  <p className="border-l-2 border-primary pl-4 whitespace-pre-wrap">
+                                    {r.query_text}
+                                  </p>
+                                ),
+                              }
+                            : undefined,
                         }))}
                         empty="No retrievals in this period"
                         help="Try a longer date range or choose another document."
@@ -293,7 +306,7 @@ export function DocumentActivity() {
   );
 }
 
-function actionName(code: string) {
+export function actionName(code: string) {
   const labels: Record<string, string> = {
     "ai.external.allow": "Allowed external AI",
     "ai.external.block": "Blocked external AI",
@@ -342,12 +355,32 @@ export function ActivityList({
         cells: [
           <Time value={r.created_at} />,
           r.actor,
-          actionName(r.action),
-          <>
-            <span className="font-mono text-xs text-muted">{r.target}</span>
-            {r.self_grant_reason && <p>{r.self_grant_reason}</p>}
-          </>,
+          <span className="font-medium">
+            {actionName(r.action)}
+            {r.self_grant_reason && (
+              <span className="block text-muted text-xs mt-1">
+                {r.self_grant_reason}
+              </span>
+            )}
+          </span>,
+          <span className="font-mono text-xs text-muted">{r.target}</span>,
         ],
+        expand: {
+          column: 3,
+          prefix: "Event details for target",
+          content: (
+            <div className="flex flex-wrap gap-x-8 gap-y-3">
+              <p>
+                <span className="admin-caption">Event ID</span>
+                <code className="text-xs">{r.id}</code>
+              </p>
+              <p>
+                <span className="admin-caption">Action code</span>
+                <code className="text-xs">{r.action}</code>
+              </p>
+            </div>
+          ),
+        },
       }))}
     />
   );
@@ -366,10 +399,11 @@ export function AdminActivity() {
         title="Admin activity"
         description="Review account, permission and security events in your company."
       />
-      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+      <div className="admin-filters flex flex-col sm:flex-row gap-3 mb-5">
+        <ListFilter aria-hidden className="admin-filter-icon" />
         <Select
           aria-label="Filter by action"
-          className="sm:max-w-xs"
+          className="sm:flex-1"
           value={action}
           onChange={(e) => {
             setAction(e.target.value);
@@ -429,130 +463,102 @@ export function Security() {
           const required = data.require_admin_mfa;
           return (
             <div className="stack">
-              <section className="flex items-center gap-4 flex-wrap floating-card p-5">
-                <ShieldCheck className="text-primary size-6" />
-                <div className="mr-auto">
-                  <h3>Two-factor authentication</h3>
-                  <p className="text-muted mt-1">
-                    {required ? "Required" : "Optional"} for all administrators
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  className="w-full sm:w-auto"
-                  onClick={() =>
-                    open({
-                      title: required
-                        ? "Make two-factor optional?"
-                        : "Require two-factor authentication?",
-                      description: required
-                        ? "Admins can sign in with just a password if they haven’t enrolled. Existing enrollments stay active."
-                        : "This signs out every admin who signed in without a second factor, including you if you used only a password. Choose “Use two-factor authentication” at sign-in to enroll.",
-                      method: "PATCH",
-                      path: "/admin/security",
-                      body: { require_admin_mfa: !required },
-                      danger: required,
-                      label: required ? "Make optional" : "Require for admins",
-                      success: "Sign-in policy updated",
-                    })
-                  }
-                >
-                  {required ? "Make optional" : "Require for admins"}
-                </Button>
-              </section>
-              <Results query={quota}>
-                {(q) => (
-                  <section className="floating-card p-5">
-                    <h3>Company usage</h3>
+              <div className="admin-policies">
+                <section className="admin-policy floating-card">
+                  <span className="admin-icon">
+                    <ShieldCheck aria-hidden />
+                  </span>
+                  <div className="mr-auto">
+                    <h2 className="text-base">Two-factor authentication</h2>
                     <p className="text-muted mt-1">
-                      Daily limits reset at midnight UTC. Reserved storage
-                      includes uploads awaiting processing.
+                      {required ? "Required" : "Optional"} for all
+                      administrators
                     </p>
-                    <dl className="grid gap-4 sm:grid-cols-2 mt-4">
-                      {[
-                        [
-                          "Storage (bytes)",
-                          q.used_bytes + q.reserved_bytes,
-                          q.storage_limit,
-                        ],
-                        ["Documents", q.documents, q.document_limit],
-                        [
-                          "Uploads in progress",
-                          q.active_uploads,
-                          q.upload_slots,
-                        ],
-                        ["Uploads today", q.uploads_today, q.upload_limit],
-                        ["Queries today", q.queries_today, q.query_limit],
-                      ].map(([label, used, limit]) => (
-                        <div key={label} className="min-w-0">
-                          <dt className="text-muted">{label}</dt>
-                          <dd className="break-words tabular-nums">
-                            {used.toLocaleString()} of {limit.toLocaleString()}
-                          </dd>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    onClick={() =>
+                      open({
+                        title: required
+                          ? "Make two-factor optional?"
+                          : "Require two-factor authentication?",
+                        description: required
+                          ? "Admins can sign in with just a password if they haven’t enrolled. Existing enrollments stay active."
+                          : "This signs out every admin who signed in without a second factor, including you if you used only a password. Choose “Use two-factor authentication” at sign-in to enroll.",
+                        method: "PATCH",
+                        path: "/admin/security",
+                        body: { require_admin_mfa: !required },
+                        danger: required,
+                        label: required
+                          ? "Make optional"
+                          : "Require for admins",
+                        success: "Sign-in policy updated",
+                      })
+                    }
+                  >
+                    {required ? "Make optional" : "Require for admins"}
+                  </Button>
+                </section>
+                <Results query={quota}>
+                  {(q) => <CompanyUsage quota={q} />}
+                </Results>
+                <Results query={ai}>
+                  {(usage) => {
+                    const allowed = usage.allow_external_ai;
+                    const label = allowed
+                      ? "Block external AI"
+                      : "Allow external AI";
+                    return (
+                      <section className="admin-policy floating-card">
+                        <span className="admin-icon">
+                          <Cpu aria-hidden />
+                        </span>
+                        <div className="min-w-0">
+                          <h2 className="text-base">
+                            External AI · {allowed ? "Allowed" : "Blocked"}
+                          </h2>
+                          <p className="text-muted mt-1">
+                            All time · {usage.requests.toLocaleString()}{" "}
+                            {usage.requests === 1 ? "question" : "questions"} ·{" "}
+                            {usage.external_attempts.toLocaleString()} external{" "}
+                            {usage.external_attempts === 1
+                              ? "attempt"
+                              : "attempts"}
+                          </p>
+                          <TokenUsage usage={usage} />
                         </div>
-                      ))}
-                    </dl>
-                    <p className="text-muted mt-3">
-                      {q.reserved_bytes.toLocaleString()} bytes reserved
-                    </p>
-                  </section>
-                )}
-              </Results>
-              <Results query={ai}>
-                {(usage) => {
-                  const allowed = usage.allow_external_ai;
-                  const label = allowed
-                    ? "Block external AI"
-                    : "Allow external AI";
-                  return (
-                    <section className="flex items-center gap-4 flex-wrap floating-card p-5">
-                      <ShieldCheck className="text-primary size-6" />
-                      <div className="mr-auto">
-                        <h3>External AI · {allowed ? "Allowed" : "Blocked"}</h3>
-                        <p className="text-muted mt-1">
-                          All time · {usage.requests.toLocaleString()}{" "}
-                          {usage.requests === 1 ? "question" : "questions"} ·{" "}
-                          {usage.external_attempts.toLocaleString()} external{" "}
-                          {usage.external_attempts === 1
-                            ? "attempt"
-                            : "attempts"}
-                        </p>
-                        <p className="text-muted text-sm">
-                          {usage.prompt_tokens.toLocaleString()} input{" "}
-                          {usage.prompt_tokens === 1 ? "token" : "tokens"} ·{" "}
-                          {usage.completion_tokens.toLocaleString()} output{" "}
-                          {usage.completion_tokens === 1 ? "token" : "tokens"}
-                          {usage.estimated_requests > 0 &&
-                            " (includes estimates)"}
-                        </p>
-                      </div>
-                      <Button
-                        variant="outline"
-                        className="w-full sm:w-auto"
-                        onClick={() =>
-                          open({
-                            title: label + "?",
-                            description: allowed
-                              ? "Questions and documents will stay local. Answers will use the built-in passage selector."
-                              : "When an external model is configured, this allows sending company questions and readable document excerpts to that provider.",
-                            method: "PUT",
-                            path: "/admin/ai",
-                            body: { allow_external_ai: !allowed },
-                            danger: !allowed,
-                            label,
-                            success: "External AI policy updated",
-                          })
-                        }
-                      >
-                        {label}
-                      </Button>
-                    </section>
-                  );
-                }}
-              </Results>
-              <div className="flex items-center justify-between flex-wrap gap-3 mt-3">
+                        <Button
+                          variant="outline"
+                          className="w-full sm:w-auto"
+                          onClick={() =>
+                            open({
+                              title: label + "?",
+                              description: allowed
+                                ? "Questions and documents will stay local. Answers will use the built-in passage selector."
+                                : "When an external model is configured, this allows sending company questions and readable document excerpts to that provider.",
+                              method: "PUT",
+                              path: "/admin/ai",
+                              body: { allow_external_ai: !allowed },
+                              danger: !allowed,
+                              label,
+                              success: "External AI policy updated",
+                            })
+                          }
+                        >
+                          {label}
+                        </Button>
+                      </section>
+                    );
+                  }}
+                </Results>
+              </div>
+              <div className="flex items-center justify-between flex-wrap gap-3 mt-2">
                 <h2>
                   Alerts{" "}
+                  <span className="rounded-full text-sm bg-raised px-2 py-1 tabular-nums">
+                    {data.total.toLocaleString()}
+                  </span>{" "}
                   <span className="text-muted text-sm font-normal ml-2">
                     Last 30 days
                   </span>
@@ -577,23 +583,20 @@ export function Security() {
                   id: r.id,
                   cells: [
                     <Time value={r.created_at} />,
-                    <span className="flex gap-2 items-center text-warning">
-                      <TriangleAlert />
+                    <span className="inline-flex gap-2 items-center font-medium">
+                      {r.request_id ? (
+                        <TriangleAlert aria-hidden className="text-warning" />
+                      ) : (
+                        <ShieldX aria-hidden className="text-danger" />
+                      )}
                       {r.request_id ? "Dropped result" : actionName(r.reason)}
                     </span>,
                     r.person ?? "Unverified",
-                    r.request_id ? (
-                      <>
-                        {actionName(r.reason)}
-                        <p className="text-xs text-muted mt-1">
-                          Request{" "}
-                          <span className="font-mono">{r.request_id}</span>
-                        </p>
-                      </>
-                    ) : (
-                      "Sign-in blocked"
-                    ),
+                    r.request_id ? actionName(r.reason) : "Sign-in blocked",
                   ],
+                  expand: r.request_id
+                    ? identifier(3, "Request ID", r.request_id)
+                    : undefined,
                 }))}
                 empty="No alerts in this period"
                 help="Failed sign-ins and dropped results appear here when detected."

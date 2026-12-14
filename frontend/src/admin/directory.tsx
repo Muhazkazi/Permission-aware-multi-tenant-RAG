@@ -6,6 +6,7 @@ import {
   Search,
   Trash2,
   UserPlus,
+  UserRound,
   Users,
 } from "lucide-react";
 import { Button, DialogPanel, Input, Select } from "../components/ui";
@@ -14,6 +15,7 @@ import { useDebounced } from "../documents/controls";
 import type { Schema } from "../lib/session";
 import {
   AccountStatus,
+  identifier,
   AdminTable,
   Results,
   Stepper,
@@ -62,14 +64,14 @@ export function People({ me }: { me: string }) {
           </Button>
         }
       />
-      <div className="relative max-w-sm mb-5">
+      <div className="relative mb-5">
         <Search className="absolute left-3 top-3.5 text-muted" />
         <Input
           aria-label="Search people"
           type="search"
           placeholder="Search by email"
           maxLength={320}
-          className="pl-10"
+          className="pl-10 shadow-card"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -90,20 +92,27 @@ export function People({ me }: { me: string }) {
                     help="Try a different email or invite someone to join."
                     rows={items.slice(0, size).map((p) => ({
                       id: p.id,
+                      expand: identifier(0, "User ID", p.id),
                       cells: [
-                        <span className="font-medium">
-                          {p.email}
-                          {p.id === me && (
-                            <span className="ml-2 text-xs text-muted">You</span>
-                          )}
+                        <span className="flex gap-2.5 items-center font-semibold text-ink">
+                          <span className="admin-icon">
+                            <UserRound aria-hidden />
+                          </span>
+                          <span>
+                            {p.email}
+                            {p.id === me && (
+                              <span className="ml-2 rounded-full bg-primary/10 text-primary px-2 py-1 text-xs">
+                                You
+                              </span>
+                            )}
+                          </span>
                         </span>,
-                        all
-                          .filter((r) => p.role_ids.includes(r.id))
-                          .map((r) => r.name)
-                          .join(", ") || "No roles",
+                        <RoleChips
+                          roles={all.filter((r) => p.role_ids.includes(r.id))}
+                        />,
                         <AccountStatus active={p.is_active} />,
                         <button
-                          className="link min-h-8"
+                          className="admin-link"
                           aria-label={"Manage " + p.email}
                           onClick={() => select(p.id)}
                         >
@@ -133,6 +142,19 @@ export function People({ me }: { me: string }) {
       </Results>
       {feedback}
     </>
+  );
+}
+
+function RoleChips({ roles }: { roles: Role[] }) {
+  if (!roles.length) return <span className="text-muted">No roles</span>;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {roles.map((r) => (
+        <span key={r.id} className="admin-chip">
+          {r.name}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -170,11 +192,16 @@ function ManagePerson({
   return (
     <DialogPanel title="Manage access" drawer="right" onDismiss={close}>
       <div className="stack">
-        <div className="grid gap-2">
-          <h3 className="break-all">{p.email}</h3>
-          <AccountStatus active={active} />
+        <div className="floating-card flex gap-3 items-center p-4">
+          <span className="admin-icon">
+            <UserRound aria-hidden />
+          </span>
+          <div className="grid gap-1 justify-items-start">
+            <h3 className="wrap-anywhere">{p.email}</h3>
+            <AccountStatus active={active} />
+          </div>
         </div>
-        <section className="border-t pt-5 grid gap-3">
+        <section className="floating-card p-4 grid gap-3">
           <h3>Assigned roles</h3>
           {!current.length && <p className="text-muted">No roles assigned.</p>}
           {current.map((r) => (
@@ -183,7 +210,7 @@ function ManagePerson({
               <span className="mr-auto break-all">{r.name}</span>
               <Button
                 variant="ghost"
-                className="text-danger"
+                className="hover:bg-danger/5 hover:text-danger"
                 aria-label={"Remove " + r.name}
                 onClick={() => membership(r, false)}
               >
@@ -220,7 +247,7 @@ function ManagePerson({
             )
           )}
         </section>
-        <section className="border-t pt-5 grid gap-3 justify-items-start">
+        <section className="grid gap-3 justify-items-start px-1">
           <h3>Account access</h3>
           <p className="text-muted">
             {active
@@ -229,7 +256,9 @@ function ManagePerson({
           </p>
           <Button
             variant="outline"
-            className={active ? "text-danger" : ""}
+            className={
+              active ? "text-danger border-danger/80 hover:bg-danger/5" : ""
+            }
             onClick={() =>
               open({
                 title: active ? "Deactivate account?" : "Reactivate account?",
@@ -257,6 +286,8 @@ function ManagePerson({
 }
 
 export function Roles() {
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
   const roles = useDirectory<Role>("/admin/roles");
   const [selected, select] = useState<Role>();
   const { open, feedback } = useAction();
@@ -286,72 +317,93 @@ export function Roles() {
           </Button>
         }
       />
+      <div className="relative mb-5">
+        <Search aria-hidden className="absolute left-3 top-3.5 text-muted" />
+        <Input
+          aria-label="Search roles"
+          type="search"
+          placeholder="Search by role name"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="pl-10 shadow-card"
+        />
+      </div>
       <Results query={roles}>
         {(items) => (
           <AdminTable
             head={["Role", "Members", "Document grants", "Actions"]}
             shortLabels={{ "Document grants": "Grants" }}
-            rows={items.map((r) => ({
-              id: r.id,
-              cells: [
-                <span className="font-medium flex gap-2 items-center">
-                  <KeyRound className="text-muted" />
-                  {r.name}
-                </span>,
-                r.members,
-                r.grants,
-                <div className="flex gap-2 items-center flex-wrap">
-                  <button
-                    className="link mr-2 min-h-10"
-                    aria-label={"Details for " + r.name}
-                    onClick={() => select(r)}
-                  >
-                    Details
-                  </button>
-                  {r.name === "admin" ? (
-                    <span className="text-muted text-xs">Reserved</span>
-                  ) : (
-                    <>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title="Rename role"
-                        aria-label={"Rename " + r.name}
-                        onClick={() => edit(r)}
-                      >
-                        <Pencil />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title="Delete role"
-                        aria-label={"Delete " + r.name}
-                        onClick={() =>
-                          open({
-                            title: "Delete role?",
-                            label: "Delete role",
-                            description:
-                              "This permanently removes the role “" +
-                              r.name +
-                              "”. Only roles without members or grants can be deleted.",
-                            method: "DELETE",
-                            path: `/admin/roles/${r.id}`,
-                            danger: true,
-                            success: "Role deleted",
-                            conflict:
-                              "Remove all members and document grants before deleting this role.",
-                          })
-                        }
-                      >
-                        <Trash2 />
-                      </Button>
-                    </>
-                  )}
-                </div>,
-              ],
-            }))}
-            empty="No roles yet"
-            help="Create a role to group people with the same access."
+            rows={items
+              .filter((r) => r.name.toLowerCase().includes(term))
+              .map((r) => ({
+                id: r.id,
+                expand: identifier(0, "Role ID", r.id),
+                cells: [
+                  <span className="font-semibold text-ink flex gap-2.5 items-center">
+                    <span className="admin-icon">
+                      <KeyRound aria-hidden />
+                    </span>
+                    {r.name}
+                  </span>,
+                  r.members,
+                  r.grants,
+                  <div className="flex gap-2 items-center flex-wrap">
+                    <button
+                      className="admin-link"
+                      aria-label={"Details for " + r.name}
+                      onClick={() => select(r)}
+                    >
+                      Details
+                    </button>
+                    {r.name === "admin" ? (
+                      <span className="admin-chip">Reserved</span>
+                    ) : (
+                      <>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="Rename role"
+                          aria-label={"Rename " + r.name}
+                          onClick={() => edit(r)}
+                        >
+                          <Pencil />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="hover:bg-danger/5 hover:text-danger"
+                          title="Delete role"
+                          aria-label={"Delete " + r.name}
+                          onClick={() =>
+                            open({
+                              title: "Delete role?",
+                              label: "Delete role",
+                              description:
+                                "This permanently removes the role “" +
+                                r.name +
+                                "”. Only roles without members or grants can be deleted.",
+                              method: "DELETE",
+                              path: `/admin/roles/${r.id}`,
+                              danger: true,
+                              success: "Role deleted",
+                              conflict:
+                                "Remove all members and document grants before deleting this role.",
+                            })
+                          }
+                        >
+                          <Trash2 />
+                        </Button>
+                      </>
+                    )}
+                  </div>,
+                ],
+              }))}
+            empty={term ? "No matching roles" : "No roles yet"}
+            help={
+              term
+                ? "Try another role name or clear your search."
+                : "Create a role to group people with the same access."
+            }
           />
         )}
       </Results>
@@ -367,8 +419,10 @@ function RoleDetails({ role, close }: { role: Role; close: () => void }) {
   const query = useReport<Schema["RoleDetails"]>(`/admin/roles/${role.id}`);
   return (
     <DialogPanel title="Role details" drawer="right" onDismiss={close}>
-      <div className="flex gap-3 items-center mb-6">
-        <KeyRound />
+      <div className="floating-card flex gap-3 items-center mb-6 p-4">
+        <span className="admin-icon">
+          <KeyRound aria-hidden />
+        </span>
         <h3 className="break-all">{role.name}</h3>
       </div>
       <Results query={query}>
@@ -379,7 +433,7 @@ function RoleDetails({ role, close }: { role: Role; close: () => void }) {
               Members ({data.members.length})
             </h3>
             {data.members.length ? (
-              <ul className="grid gap-3">
+              <ul className="floating-card divide-y px-4 [&_li]:py-3">
                 {data.members.map((m) => (
                   <li key={m}>{m}</li>
                 ))}
@@ -391,7 +445,7 @@ function RoleDetails({ role, close }: { role: Role; close: () => void }) {
               Document grants ({data.grants.length})
             </h3>
             {data.grants.length ? (
-              <ul className="grid gap-3">
+              <ul className="floating-card divide-y px-4 [&_li]:py-3">
                 {data.grants.map((g) => (
                   <li key={g.document_id}>{g.name}</li>
                 ))}

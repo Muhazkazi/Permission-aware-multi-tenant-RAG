@@ -1,10 +1,16 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   useMutation,
   useQuery,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, CircleCheck, CircleMinus } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  CircleCheck,
+  CircleMinus,
+} from "lucide-react";
 import {
   Button,
   DialogPanel,
@@ -13,10 +19,11 @@ import {
   Field,
   FloatingCard,
   Skeleton,
-  Table,
   Toast,
 } from "../components/ui";
 import { adminRequest, ApiError, cache, type ReportPath } from "../lib/session";
+
+import "./admin.css";
 
 export const size = 10;
 
@@ -66,8 +73,76 @@ export function Results<T>({
         retry={() => query.refetch()}
       />
     );
-  if (query.isPending) return <Skeleton />;
+  if (query.isPending)
+    return (
+      <FloatingCard className="p-5">
+        <Skeleton label="Loading records" />
+      </FloatingCard>
+    );
   return children(query.data);
+}
+
+type AdminRow = {
+  id: string;
+  cells: ReactNode[];
+  expand?: { column: number; prefix?: string; content: ReactNode };
+};
+
+// Use the IDs in the current response. Opening a row never fetches data.
+export function identifier(column: number, title: string, id: string) {
+  return {
+    column,
+    prefix: title + " for",
+    content: (
+      <p>
+        <span className="admin-caption">{title}</span>
+        <code className="text-xs">{id}</code>
+      </p>
+    ),
+  };
+}
+
+function RecordRow({ row, labels }: { row: AdminRow; labels: string[] }) {
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  const { cells, expand } = row;
+  return (
+    <tbody className="admin-record">
+      <tr>
+        {cells.map((cell, index) => (
+          <td key={labels[index]}>
+            <span aria-hidden className="admin-field">
+              {labels[index]}
+            </span>
+            <div className="min-w-0">
+              {expand?.column === index ? (
+                <button
+                  type="button"
+                  className="admin-disclosure"
+                  aria-expanded={open}
+                  aria-controls={panel}
+                  onClick={() => setOpen(!open)}
+                >
+                  {expand.prefix && (
+                    <span className="sr-only">{expand.prefix} </span>
+                  )}
+                  {cell}
+                  <ChevronDown aria-hidden />
+                </button>
+              ) : (
+                cell
+              )}
+            </div>
+          </td>
+        ))}
+      </tr>
+      {expand && (
+        <tr hidden={!open} id={panel} className="admin-expanded">
+          <td colSpan={labels.length}>{open && expand.content}</td>
+        </tr>
+      )}
+    </tbody>
+  );
 }
 
 export function AdminTable({
@@ -79,53 +154,37 @@ export function AdminTable({
 }: {
   head: string[];
   shortLabels?: Record<string, string>;
-  rows: { id: string; cells: ReactNode[] }[];
+  rows: AdminRow[];
   empty: string;
   help: string;
 }) {
   if (!rows.length)
     return (
-      <FloatingCard className="p-6">
+      <FloatingCard className="admin-empty">
         <EmptyState title={empty}>
           <p className="text-muted">{help}</p>
         </EmptyState>
       </FloatingCard>
     );
+  const labels = head.map((title) => shortLabels[title] ?? title);
   return (
     <div className="@container">
-      <FloatingCard className="overflow-hidden">
-        <Table className="block @[760px]:table">
-          <thead className="hidden @[760px]:table-header-group">
+      <div className="admin-table">
+        <table className="w-full">
+          <thead>
             <tr>
               {head.map((h) => (
-                <th key={h} scope="col" className="px-4 whitespace-nowrap">
+                <th key={h} scope="col">
                   {h}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="block @[760px]:table-row-group">
-            {rows.map(({ id, cells }) => (
-              <tr
-                key={id}
-                className="block p-4 last:border-none @[760px]:table-row"
-              >
-                {cells.map((cell, i) => (
-                  <td
-                    key={head[i]}
-                    className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-2 py-1 px-0 [overflow-wrap:anywhere] @[760px]:table-cell @[760px]:px-4 @[760px]:py-4"
-                  >
-                    <span className="text-xs text-muted shrink-0 leading-5 @[760px]:hidden">
-                      {shortLabels[head[i]] ?? head[i]}
-                    </span>
-                    <div className="min-w-0">{cell}</div>
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </Table>
-      </FloatingCard>
+          {rows.map((row) => (
+            <RecordRow key={row.id} row={row} labels={labels} />
+          ))}
+        </table>
+      </div>
     </div>
   );
 }
@@ -135,11 +194,11 @@ export function AccountStatus({ active }: { active: boolean }) {
   return (
     <span
       className={
-        "inline-flex items-center gap-2 " +
+        "inline-flex items-center gap-1.5 rounded-full bg-current/8 px-2.5 py-1 text-xs font-semibold " +
         (active ? "text-success" : "text-muted")
       }
     >
-      <Icon />
+      <Icon aria-hidden />
       {active ? "Active" : "Inactive"}
     </span>
   );
@@ -256,7 +315,7 @@ function ActionForm({
   return (
     <DialogPanel title={task.title} busy={busy} onDismiss={() => close(false)}>
       <form
-        className="stack"
+        className="stack admin-action"
         onSubmit={(e) => {
           e.preventDefault();
           if (!busy) mutation.mutate();

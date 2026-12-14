@@ -119,13 +119,35 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   };
   const dialog = page.getByRole("dialog");
   await signIn(page, "office-" + info.project.name, "admin");
+  const overview = page.waitForResponse("**/admin/overview");
+  const recent = page.waitForResponse("**/admin/activity?limit=5");
   await visit(page, "Overview");
   await page.getByText("Active users").waitFor();
   await page.getByRole("table").waitFor();
+  const totals = await (await overview).json();
+  for (const [label, value] of [
+    ["Active users", totals.users],
+    ["Documents", totals.documents],
+    ["Queries this week", totals.queries],
+    ["Alerts · 30 days", totals.alerts],
+  ]) {
+    await expect(
+      page.getByRole("main").getByRole("link", { name: new RegExp(label) }),
+    ).toContainText(value.toLocaleString());
+  }
+  const events = await (await recent).json();
+  const breakdown = page.getByRole("region", { name: "Action breakdown" });
+  await expect(breakdown).toContainText(
+    "Latest " + events.items.length + " events",
+  );
   await shot("overview");
   await visit(page, "People");
   await button(page, "Manage employee@example.test").waitFor();
   await shot("people");
+  const employeeId = button(page, "User ID for employee@example.test");
+  await employeeId.click();
+  await expect(page.getByText("User ID", { exact: true })).toBeVisible();
+  await employeeId.click();
   await button(page, "Invite person").click();
   await shot("invite");
   await page.keyboard.press("Escape");
@@ -138,6 +160,16 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   await visit(page, "Roles");
   await button(page, "Details for hr").waitFor();
   await shot("roles");
+  const search = page.getByLabel("Search roles");
+  await search.fill("HR");
+  await expect(button(page, "Details for hr")).toBeVisible();
+  await expect(button(page, "Details for admin")).toHaveCount(0);
+  await button(page, "Role ID for hr").click();
+  await expect(page.getByText("Role ID", { exact: true })).toBeVisible();
+  await shot("role-filter");
+  await button(page, "Role ID for hr").click();
+  await search.clear();
+  await expect(button(page, "Details for admin")).toBeVisible();
   await button(page, "Details for hr").click();
   await dialog.getByText("Leave policy.txt").waitFor();
   await shot("role-details");
@@ -149,6 +181,10 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
     .getByLabel("Document", { exact: true })
     .selectOption({ label: "Leave policy.txt" });
   await page.getByText("View query").click();
+  await expect(button(page, "View query")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   await shot("document");
   await page.getByLabel("Date range").selectOption("custom");
   await shot("custom");
@@ -168,7 +204,37 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
     .getByText("Exported document activity", { exact: true })
     .last()
     .waitFor();
+  await expect(page.getByLabel("Filter by action")).toHaveCSS("height", "44px");
   await shot("activity");
+  if (page.viewportSize()!.width === 1440) {
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ ...size, height: 480 });
+    const header = page.getByRole("columnheader", { name: "Time (UTC)" });
+    await page
+      .getByRole("table")
+      .evaluate((table) =>
+        window.scrollTo(
+          0,
+          table.getBoundingClientRect().top + window.scrollY + 60,
+        ),
+      );
+    await expect
+      .poll(async () => (await header.boundingBox())?.y)
+      .toBeCloseTo(0, 0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.setViewportSize(size);
+  }
+  const detail = page
+    .getByRole("row")
+    .filter({ hasText: "Exported document activity" })
+    .getByRole("button", { name: /Event details for target/ })
+    .first();
+  await detail.press("Enter");
+  await expect(detail).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Event ID", { exact: true })).toBeVisible();
+  await shot("event");
+  await detail.press("Space");
+  await expect(detail).toHaveAttribute("aria-expanded", "false");
   await page
     .getByLabel("Filter by action")
     .selectOption("audit.document_export");
@@ -176,7 +242,9 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
     page.getByRole("table").getByText("Exported document activity"),
   ).toHaveCount(1);
   await visit(page, "Security");
-  await expect(page.getByRole("heading", { name: "Company usage" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Company usage" }),
+  ).toBeVisible();
   for (const label of ["Allow external AI", "Block external AI"]) {
     await button(page, label).click();
     await dialog.getByRole("button", { name: label, exact: true }).click();
@@ -184,7 +252,26 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   }
   await expect(button(page, "Allow external AI")).toBeVisible();
   await page.getByText("Dropped result", { exact: true }).waitFor();
+  await expect(page.getByText("External AI policy updated")).toBeHidden({
+    timeout: 8000,
+  });
+  await page.evaluate(() => window.scrollTo(0, 0));
   await shot("security");
+  if (page.viewportSize()!.width === 390) {
+    await page
+      .getByRole("region", { name: "Company usage" })
+      .evaluate((el) => el.scrollIntoView());
+    await shot("usage");
+  }
+  const requestDetails = page
+    .getByRole("button", { name: /Request ID for/ })
+    .first();
+  await requestDetails.click();
+  await expect(page.getByText("Request ID", { exact: true })).toBeVisible();
+  await page
+    .getByRole("heading", { name: /^Alerts/ })
+    .evaluate((el) => el.scrollIntoView());
+  await shot("alerts");
   await page.getByLabel("Filter alerts").selectOption("login");
   await expect(page.getByText("Sign-in blocked")).toBeVisible();
   await button(page, "Require for admins").click();
