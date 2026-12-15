@@ -195,8 +195,10 @@
   dialog::backdrop {
     background: var(--shade);
   }
-  dialog[open] {
-    animation: appear var(--fast) ease-out;
+  @media (min-width: 48rem) {
+    dialog[open] {
+      animation: appear var(--fast) ease-out;
+    }
   }
 }
 @layer components {
@@ -211,23 +213,40 @@
   .glass {
     @apply bg-chrome;
   }
-  @supports (backdrop-filter: blur(1px)) {
-    /* Keep the blur off the containing block of fixed feedback toasts. */
-    header.glass {
-      position: relative;
-      isolation: isolate;
-      background: transparent;
-    }
-    header.glass::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: -1;
-    }
-    header.glass::before,
-    .glass:not(header) {
-      background: color-mix(in srgb, var(--chrome) 93%, transparent);
-      backdrop-filter: blur(14px);
+  .sign-in > .glass {
+    backdrop-filter: blur(var(--blur-sm));
+  }
+  .empty-state {
+    @apply grid justify-items-start gap-3;
+  }
+  .list-empty {
+    @apply px-5 py-8 sm:py-12 text-center;
+  }
+  .list-empty .empty-state {
+    @apply mx-auto max-w-md justify-items-center gap-2;
+  }
+  .list-empty .empty-state > span:first-child {
+    @apply mb-2;
+  }
+  @media (min-width: 48rem) {
+    @supports (backdrop-filter: blur(1px)) {
+      /* Keep the blur off the containing block of fixed feedback toasts. */
+      header.glass {
+        position: relative;
+        isolation: isolate;
+        background: transparent;
+      }
+      header.glass::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+      }
+      header.glass::before,
+      .glass:not(header) {
+        background: color-mix(in srgb, var(--chrome) 93%, transparent);
+        backdrop-filter: blur(14px);
+      }
     }
   }
   .bento {

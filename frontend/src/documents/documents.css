@@ -67,25 +67,18 @@
   }
 }
 
-.documents-card {
-  animation: appear var(--motion) ease-out backwards;
-}
+@media (min-width: 48rem) {
+  .documents-card {
+    animation: appear var(--motion) ease-out backwards;
+  }
 
-.documents-card:nth-child(2) {
-  animation-delay: 40ms;
-}
+  .documents-card:nth-child(2) {
+    animation-delay: 40ms;
+  }
 
-.documents-card:nth-child(n + 3) {
-  animation-delay: 80ms;
-}
-
-.documents-empty section {
-  justify-items: center;
-}
-
-.documents-empty section > span {
-  margin-bottom: 0.75rem;
-  box-shadow: 0 0 0 0.625rem var(--glow);
+  .documents-card:nth-child(n + 3) {
+    animation-delay: 80ms;
+  }
 }
 
 dialog:has(> .documents-upload) {

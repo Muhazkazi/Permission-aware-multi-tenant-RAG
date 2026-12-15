@@ -327,6 +327,22 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   }
   await expect(button(page, "Allow external AI")).toBeVisible();
   await page.getByText("Dropped result", { exact: true }).waitFor();
+  const policyNotice = page
+    .getByRole("status")
+    .filter({ hasText: "External AI policy updated" });
+  await expect(policyNotice).toBeVisible();
+  await page
+    .getByRole("heading", { name: /^Alerts/ })
+    .evaluate((el) => el.scrollIntoView());
+  await expect(policyNotice).toBeInViewport();
+  const bottom = await policyNotice.evaluate(
+    (el) => el.getBoundingClientRect().bottom,
+  );
+  const alertsTop = await page
+    .getByRole("table")
+    .evaluate((el) => el.getBoundingClientRect().top);
+  expect(bottom).toBeLessThanOrEqual(alertsTop);
+  await shot("policy-updated");
   await expect(page.getByText("External AI policy updated")).toBeHidden({
     timeout: 8000,
   });

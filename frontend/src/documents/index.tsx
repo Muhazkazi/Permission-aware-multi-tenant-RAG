@@ -177,11 +177,11 @@ export function DocumentList({
           </tbody>
         </Table>
       </div>
-      <div className="@[800px]:hidden grid gap-4 @[540px]:grid-cols-2">
+      <div className="@[800px]:hidden grid gap-3 @[540px]:grid-cols-2">
         {items.map((item) => (
           <button
             key={item.document_id}
-            className="documents-card floating-card flex flex-col gap-3 p-4 text-left"
+            className="documents-card floating-card flex flex-col gap-2 p-4 text-left"
             onClick={() => open(item)}
           >
             <span className="flex w-full items-center gap-3">
@@ -191,7 +191,7 @@ export function DocumentList({
               </span>
               <ChevronRight aria-hidden className="ml-auto text-muted" />
             </span>
-            <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted text-xs">
+            <span className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted text-sm">
               <span className="inline-flex min-w-0 items-center gap-1.5 wrap-anywhere">
                 <UserRound aria-hidden className="size-3.5" />
                 <span className="sr-only">Owned by </span>
@@ -208,7 +208,7 @@ export function DocumentList({
                 Metadata only
               </span>
             )}
-            <span className="mt-auto flex w-full items-center justify-between gap-2 flex-wrap border-t pt-3">
+            <span className="mt-auto flex w-full items-center justify-between gap-2 flex-wrap">
               <Badge level={labels[item.classification]} />
               <Status status={item.status} />
             </span>
@@ -391,7 +391,7 @@ export function Documents() {
       ) : !data ? (
         <DocumentSkeleton />
       ) : !data.total ? (
-        <div className="floating-card documents-empty py-16 px-5 text-center">
+        <div className="floating-card list-empty">
           <EmptyState
             title={filtered ? "No matching documents" : "No documents yet"}
             icon={filtered ? SearchX : Files}

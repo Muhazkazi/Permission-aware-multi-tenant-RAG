@@ -48,7 +48,7 @@ export function QuestionBox({
   return (
     <>
       <form
-        className="ask-composer rounded-panel bg-surface shadow-float border border-control p-4 sm:p-6"
+        className="ask-composer rounded-panel bg-surface shadow-card md:shadow-float border border-control p-4 sm:p-6"
         onSubmit={(event) => {
           event.preventDefault();
           if (!stage && question) {
@@ -65,7 +65,7 @@ export function QuestionBox({
           placeholder="Ask a question about your documents…"
           rows={3}
           maxLength={4096}
-          className="block w-full min-h-24 resize-y text-base sm:text-lg leading-7 placeholder:text-muted outline-none"
+          className="block w-full sm:min-h-24 resize-y text-base sm:text-lg leading-7 placeholder:text-muted outline-none"
           value={draft}
           readOnly={!!stage}
           onChange={(event) => setDraft(event.target.value)}
@@ -80,7 +80,7 @@ export function QuestionBox({
             }
           }}
         />
-        <div className="flex items-center justify-between gap-3 mt-4 border-t pt-4">
+        <div className="flex items-center justify-between gap-3 mt-3 pt-3 sm:mt-4 sm:pt-4 border-t">
           {stage ? (
             <span
               role="status"
@@ -133,13 +133,13 @@ export function QuestionBox({
         </div>
       </form>
       {showExamples && !draft && (
-        <section className="ask-examples mt-7 sm:mt-9 grid gap-3 sm:gap-4 lg:grid-cols-3">
+        <section className="ask-examples mt-5 sm:mt-9 grid gap-3 sm:gap-4 lg:grid-cols-3">
           <h2 className="text-sm font-semibold tracking-normal text-muted col-span-full">
             Example questions
           </h2>
           {examples.map(([Icon, text]) => (
             <Button
-              className="floating-card rounded-card w-full py-4 px-4 sm:p-5 text-left justify-start gap-3 text-ink font-medium lg:flex-col lg:items-start lg:gap-4 lg:relative"
+              className="floating-card rounded-card w-full py-3 px-4 sm:p-5 text-left justify-start gap-3 text-ink font-medium lg:flex-col lg:items-start lg:gap-4 lg:relative"
               variant="ghost"
               key={text}
               onClick={() => {

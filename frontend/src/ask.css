@@ -12,7 +12,7 @@
 }
 
 .ask-intro .ask-mark {
-  width: clamp(7rem, 13vw, 10rem);
+  width: clamp(5rem, 13vw, 10rem);
   margin: 0 auto 0.75rem;
 }
 

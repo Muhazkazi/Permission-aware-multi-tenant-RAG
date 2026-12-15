@@ -4,7 +4,6 @@ import {
   Cpu,
   Download,
   FileSearch,
-  ListFilter,
   ShieldCheck,
   ShieldX,
   TriangleAlert,
@@ -60,19 +59,22 @@ function Range({
   custom?: boolean;
 }) {
   return (
-    <Select
-      aria-label="Date range"
-      className="sm:w-44"
-      value={days}
-      onChange={(e) => change(e.target.value)}
-    >
-      {[7, 30, 90].map((d) => (
-        <option key={d} value={d}>
-          Last {d} days
-        </option>
-      ))}
-      {custom && <option value="custom">Custom range</option>}
-    </Select>
+    <label className="grid gap-1.5 text-xs font-medium text-muted">
+      Date range
+      <Select
+        aria-label="Date range"
+        className="text-ink sm:w-44"
+        value={days}
+        onChange={(e) => change(e.target.value)}
+      >
+        {[7, 30, 90].map((d) => (
+          <option key={d} value={d}>
+            Last {d} days
+          </option>
+        ))}
+        {custom && <option value="custom">Custom range</option>}
+      </Select>
+    </label>
   );
 }
 
@@ -152,28 +154,30 @@ export function DocumentActivity() {
             <div className="stack">
               <fieldset
                 disabled={download === "busy"}
-                className="admin-filters flex flex-col sm:flex-row gap-3 min-w-0"
+                className="admin-filters grid sm:grid-cols-[1fr_auto] gap-3 min-w-0"
               >
-                <FileSearch aria-hidden className="admin-filter-icon" />
-                <Select
-                  aria-label="Document"
-                  className="sm:flex-1"
-                  value={doc}
-                  onChange={(e) => {
-                    setDoc(e.target.value);
-                    reset();
-                  }}
-                >
-                  <option value="">Choose a document</option>
-                  {items.map((d) => (
-                    <option key={d.document_id} value={d.document_id}>
-                      {d.name}
-                      {duplicateNames.has(d.name)
-                        ? " · " + d.document_id.slice(0, 8)
-                        : ""}
-                    </option>
-                  ))}
-                </Select>
+                <label className="grid min-w-0 gap-1.5 text-xs font-medium text-muted">
+                  Document
+                  <Select
+                    aria-label="Document"
+                    className="text-ink"
+                    value={doc}
+                    onChange={(e) => {
+                      setDoc(e.target.value);
+                      reset();
+                    }}
+                  >
+                    <option value="">Choose a document</option>
+                    {items.map((d) => (
+                      <option key={d.document_id} value={d.document_id}>
+                        {d.name}
+                        {duplicateNames.has(d.name)
+                          ? " · " + d.document_id.slice(0, 8)
+                          : ""}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
                 <Range
                   custom
                   days={days}
@@ -184,7 +188,7 @@ export function DocumentActivity() {
                 />
               </fieldset>
               {custom && (
-                <div className="grid sm:grid-cols-2 gap-3 max-w-lg">
+                <div className="grid min-[375px]:grid-cols-2 gap-3 max-w-lg">
                   <Field
                     type="date"
                     disabled={download === "busy"}
@@ -231,7 +235,7 @@ export function DocumentActivity() {
                 </p>
               )}
               {!valid ? (
-                <div className="floating-card admin-empty">
+                <div className="floating-card list-empty">
                   <EmptyState
                     icon={FileSearch}
                     title={doc ? "Choose both dates" : "Select a document"}
@@ -249,18 +253,20 @@ export function DocumentActivity() {
                     <>
                       <AdminTable
                         head={[
+                          "Action",
                           "Time (UTC)",
                           "Person",
-                          "Action",
                           "Outcome",
                           "Query",
                         ]}
                         rows={rows.slice(0, size).map((r) => ({
                           id: r.request_id,
                           cells: [
+                            <span className="event-title">
+                              {actionName(r.action)}
+                            </span>,
                             <Time value={r.timestamp} />,
                             r.person,
-                            actionName(r.action),
                             <span
                               className={
                                 r.outcome === "success"
@@ -347,15 +353,13 @@ export function ActivityList({
 }) {
   return (
     <AdminTable
-      head={["Time (UTC)", "Person", "Action", "Target ID"]}
+      head={["Action", "Time (UTC)", "Person", "Target ID"]}
       empty="No matching activity"
       help="Change the action or date range to see other events."
       rows={items.map((r) => ({
         id: r.id,
         cells: [
-          <Time value={r.created_at} />,
-          r.actor,
-          <span className="font-medium">
+          <span className="event-title">
             {actionName(r.action)}
             {r.self_grant_reason && (
               <span className="block text-muted text-xs mt-1">
@@ -363,6 +367,8 @@ export function ActivityList({
               </span>
             )}
           </span>,
+          <Time value={r.created_at} />,
+          r.actor,
           <span className="font-mono text-xs text-muted">{r.target}</span>,
         ],
         expand: {
@@ -399,24 +405,26 @@ export function AdminActivity() {
         title="Admin activity"
         description="Review account, permission and security events in your company."
       />
-      <div className="admin-filters flex flex-col sm:flex-row gap-3 mb-5">
-        <ListFilter aria-hidden className="admin-filter-icon" />
-        <Select
-          aria-label="Filter by action"
-          className="sm:flex-1"
-          value={action}
-          onChange={(e) => {
-            setAction(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">All actions</option>
-          {(query.data?.actions ?? (action ? [action] : [])).map((a) => (
-            <option key={a} value={a}>
-              {actionName(a)}
-            </option>
-          ))}
-        </Select>
+      <div className="admin-filters grid min-[375px]:grid-cols-2 sm:grid-cols-[1fr_auto] gap-3 mb-5">
+        <label className="grid min-w-0 gap-1.5 text-xs font-medium text-muted">
+          Action
+          <Select
+            aria-label="Filter by action"
+            className="text-ink"
+            value={action}
+            onChange={(e) => {
+              setAction(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All actions</option>
+            {(query.data?.actions ?? (action ? [action] : [])).map((a) => (
+              <option key={a} value={a}>
+                {actionName(a)}
+              </option>
+            ))}
+          </Select>
+        </label>
         <Range
           days={days}
           change={(v) => {
@@ -451,7 +459,7 @@ export function Security() {
   const query = useReport<Schema["SecurityPage"]>(
     `/admin/security?kind=${kind}&limit=${size}&offset=${(page - 1) * size}`,
   );
-  const { open, feedback } = useAction();
+  const { open, dialog, notice } = useAction("inline");
   return (
     <>
       <PageHeader
@@ -553,6 +561,7 @@ export function Security() {
                   }}
                 </Results>
               </div>
+              {notice}
               <div className="flex items-center justify-between flex-wrap gap-3 mt-2">
                 <h2>
                   Alerts{" "}
@@ -578,12 +587,11 @@ export function Security() {
                 </Select>
               </div>
               <AdminTable
-                head={["Time (UTC)", "Alert", "Person", "Details"]}
+                head={["Alert", "Time (UTC)", "Person", "Details"]}
                 rows={data.items.map((r) => ({
                   id: r.id,
                   cells: [
-                    <Time value={r.created_at} />,
-                    <span className="inline-flex gap-2 items-center font-medium">
+                    <span className="event-title inline-flex gap-2 items-center">
                       {r.request_id ? (
                         <TriangleAlert aria-hidden className="text-warning" />
                       ) : (
@@ -591,6 +599,7 @@ export function Security() {
                       )}
                       {r.request_id ? "Dropped result" : actionName(r.reason)}
                     </span>,
+                    <Time value={r.created_at} />,
                     r.person ?? "Unverified",
                     r.request_id ? actionName(r.reason) : "Sign-in blocked",
                   ],
@@ -612,7 +621,7 @@ export function Security() {
           );
         }}
       </Results>
-      {feedback}
+      {dialog}
     </>
   );
 }

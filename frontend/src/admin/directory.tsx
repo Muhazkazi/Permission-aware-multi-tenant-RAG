@@ -207,7 +207,7 @@ export function People({ me }: { me: string }) {
     `/admin/users?limit=${size + 1}&offset=${page * size}&search=${encodeURIComponent(term)}`,
   );
   const roles = useDirectory<Role>("/admin/roles");
-  const { open, feedback, dialogOpen } = useAction();
+  const { open, dialog, notice, dialogOpen } = useAction();
   const returnTo = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (selected || dialogOpen || !returnTo.current) return;
@@ -349,7 +349,7 @@ export function People({ me }: { me: string }) {
                         }))}
                       />
                     ) : (
-                      <div className="floating-card admin-empty">
+                      <div className="floating-card list-empty">
                         <EmptyState
                           title="No people match your search"
                           icon={SearchX}
@@ -393,7 +393,8 @@ export function People({ me }: { me: string }) {
           )}
         </Results>
       </div>
-      {feedback}
+      {dialog}
+      {notice}
     </div>
   );
 }
@@ -422,7 +423,7 @@ function ManagePerson({
   roles: Role[];
   close: () => void;
 }) {
-  const { open, feedback } = useAction();
+  const { open, dialog, notice } = useAction();
   const [add, setAdd] = useState("");
   const current = roles.filter((r) => p.role_ids.includes(r.id));
   const choices = roles.filter((r) => !p.role_ids.includes(r.id));
@@ -521,7 +522,8 @@ function ManagePerson({
           </Button>
         </section>
       </div>
-      {feedback}
+      {dialog}
+      {notice}
     </DialogPanel>
   );
 }
@@ -682,7 +684,7 @@ export function Roles() {
   const term = search.trim().toLowerCase();
   const roles = useDirectory<Role>("/admin/roles");
   const [selected, select] = useState<Role>();
-  const { open, feedback } = useAction();
+  const { open, dialog, notice } = useAction();
   const edit = (r?: Role) =>
     open({
       title: r ? "Rename role" : "Create role",
@@ -754,7 +756,7 @@ export function Roles() {
               ))}
             </BentoGrid>
           ) : (
-            <FloatingCard className="admin-empty">
+            <FloatingCard className="list-empty">
               <EmptyState
                 icon={term ? SearchX : KeyRound}
                 title={term ? "No matching roles" : "No roles yet"}
@@ -783,7 +785,8 @@ export function Roles() {
       {selected && (
         <RoleDetails role={selected} close={() => select(undefined)} />
       )}
-      {feedback}
+      {dialog}
+      {notice}
     </div>
   );
 }

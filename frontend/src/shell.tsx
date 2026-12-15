@@ -201,7 +201,11 @@ export function Shell() {
           <PageHeader
             title="Workspace"
             description={
-              ending ? "Signing out of your account." : "Checking your session."
+              ending === "busy"
+                ? "Signing out of your account."
+                : ending || user.isError
+                  ? "Check your connection before retrying."
+                  : "Checking your session."
             }
           />
           {ending && ending !== "busy" ? (

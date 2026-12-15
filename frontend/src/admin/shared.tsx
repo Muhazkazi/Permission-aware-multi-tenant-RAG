@@ -164,7 +164,7 @@ export function AdminTable({
 }) {
   if (!rows.length)
     return (
-      <FloatingCard className="admin-empty">
+      <FloatingCard className="list-empty">
         <EmptyState title={empty}>
           <p className="text-muted">{help}</p>
         </EmptyState>
@@ -259,7 +259,7 @@ type Task = {
   body?: object;
   conflict?: string;
 };
-export function useAction() {
+export function useAction(placement: "floating" | "inline" = "floating") {
   const [task, open] = useState<Task>();
   const [message, show] = useState("");
   useEffect(() => {
@@ -271,19 +271,19 @@ export function useAction() {
   return {
     open,
     dialogOpen: !!task,
-    feedback: (
-      <>
-        {task && (
-          <ActionForm
-            task={task}
-            close={(saved) => {
-              open(undefined);
-              if (saved) show(task.success);
-            }}
-          />
-        )}
-        {message && <Toast onClose={() => show("")}>{message}</Toast>}
-      </>
+    dialog: task && (
+      <ActionForm
+        task={task}
+        close={(saved) => {
+          open(undefined);
+          if (saved) show(task.success);
+        }}
+      />
+    ),
+    notice: message && (
+      <Toast inline={placement === "inline"} onClose={() => show("")}>
+        {message}
+      </Toast>
     ),
   };
 }

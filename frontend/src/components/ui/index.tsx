@@ -18,6 +18,7 @@ import {
   Globe2,
   Inbox,
   LockKeyhole,
+  RotateCw,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -90,7 +91,7 @@ export function Field({
       {(error || hint) && (
         <p
           id={id + "-help"}
-          className={cn("text-xs", error ? "text-danger" : "text-muted")}
+          className={error ? "text-danger font-medium" : "text-muted"}
         >
           {error || hint}
         </p>
@@ -253,7 +254,7 @@ export function DialogPanel({
       }
       aria-labelledby={id}
       className={cn(
-        "glass text-ink border p-6 shadow-float",
+        "glass text-ink border p-6 shadow-card md:shadow-float",
         drawer === "right"
           ? "h-dvh max-h-dvh w-full max-w-full sm:w-[448px] ml-auto mr-0"
           : drawer
@@ -286,17 +287,24 @@ export function Drawer({
 export function Toast({
   children,
   onClose,
+  inline = false,
 }: {
+  inline?: boolean;
   children: ReactNode;
   onClose: () => void;
 }) {
   return (
     <div
       role="status"
-      className="fixed z-20 right-4 bottom-4 flex items-center gap-3 pl-4 pr-1 py-1 bg-surface border rounded-card shadow-float max-w-[calc(100%-32px)]"
+      className={cn(
+        "flex items-center gap-3 pl-4 pr-1 py-1 bg-surface border rounded-card",
+        inline
+          ? "border-success/40 shadow-card"
+          : "fixed z-20 right-4 bottom-4 shadow-float max-w-[calc(100%-32px)]",
+      )}
     >
       <CheckCircle2 className="text-success" />
-      {children}
+      <span className="flex-1">{children}</span>
       <Button
         variant="ghost"
         size="icon"
@@ -318,7 +326,7 @@ export function EmptyState({
   icon?: LucideIcon;
 }) {
   return (
-    <section className="grid justify-items-start gap-3">
+    <section className="empty-state">
       <span className="grid size-12 place-items-center bg-primary/10 text-primary rounded-card">
         <Icon aria-hidden className="size-6" />
       </span>
@@ -335,14 +343,20 @@ export function ErrorState({
   retry: () => void;
 }) {
   return (
-    <div role="alert" className="flex gap-2 items-start text-danger">
-      <CircleAlert className="mt-1" />
-      <div>
-        {message}{" "}
-        <button className="link" type="button" onClick={retry}>
-          Try again
-        </button>
-      </div>
+    <div role="alert" className="flex items-center flex-wrap gap-x-4 gap-y-3">
+      <span className="flex items-start gap-2 text-danger font-medium">
+        <CircleAlert aria-hidden className="mt-0.5" />
+        {message}
+      </span>
+      <Button
+        variant="outline"
+        type="button"
+        className="min-h-11"
+        onClick={retry}
+      >
+        <RotateCw aria-hidden />
+        Try again
+      </Button>
     </div>
   );
 }

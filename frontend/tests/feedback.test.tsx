@@ -108,6 +108,31 @@ test("Admin review renders comments as text", async () => {
   expect(container.querySelector("b")).toBeNull();
 });
 
+test("a short fragment after a paragraph break stays out of the collapsed preview", async () => {
+  const paragraph = "First sentence. ".repeat(11).trim();
+  const comment = paragraph + "\n\nAnother paragraph.";
+  vi.spyOn(session, "adminRequest").mockResolvedValue({
+    total: 1,
+    items: [
+      {
+        id: "report-preview",
+        kind: "product",
+        status: "new",
+        created_at: "2026-12-13T00:00:00",
+        comment,
+      },
+    ],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Feedback />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(paragraph + "…")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Expand" }));
+  expect(screen.getByText(/Another paragraph/).textContent).toBe(comment);
+});
+
 test("expansion and the detail drawer use the loaded text without changing status or fetching more data", async () => {
   const user = userEvent.setup();
   const comment =

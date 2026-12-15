@@ -79,10 +79,16 @@ function CommentPreview({ comment }: { comment: string | null }) {
   const id = useId();
   if (!comment)
     return <p className="feedback-preview text-muted">No comment</p>;
-  // Bound both paragraphs and characters without splitting a surrogate pair.
-  const preview = Array.from(comment.split("\n", 3).join("\n"))
-    .slice(0, 180)
-    .join("");
+  // Avoid a fragment of the next paragraph or word at the cutoff.
+  const characters = Array.from(comment.split("\n", 3).join("\n"));
+  const excerpt = characters.slice(0, 180).join("");
+  let preview = excerpt;
+  if (characters.length > 180) {
+    const paragraph = excerpt.replace(/\n[^\n]{0,24}$/u, "").trimEnd();
+    if (paragraph && paragraph !== excerpt) preview = paragraph;
+    else if (!/\s/u.test(characters[180]))
+      preview = excerpt.replace(/\s\S+$/u, "").trimEnd() || excerpt;
+  }
   return (
     <div className="feedback-preview">
       <p className="wrap-anywhere whitespace-pre-wrap" id={id}>
@@ -91,7 +97,7 @@ function CommentPreview({ comment }: { comment: string | null }) {
       {preview !== comment && (
         <button
           type="button"
-          className="link min-h-8 text-[13px]"
+          className="link min-h-11 text-sm"
           aria-controls={id}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
@@ -333,7 +339,7 @@ export function Feedback() {
                 ))}
               </div>
             ) : (
-              <FloatingCard className="admin-empty">
+              <FloatingCard className="list-empty">
                 <EmptyState icon={Inbox} title="No feedback yet">
                   <p className="text-muted">
                     {page

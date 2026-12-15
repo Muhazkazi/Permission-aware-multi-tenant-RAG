@@ -112,9 +112,6 @@
   background: var(--surface);
   box-shadow: var(--shadow-card);
 }
-.people-list > [role="alert"] .link {
-  margin-left: 0.5rem;
-}
 
 @container admin (min-width:680px) {
   .people-filters label {
