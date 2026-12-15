@@ -1,7 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  Bug,
   CircleCheck,
+  Lightbulb,
+  LoaderCircle,
+  LockKeyhole,
+  Send,
   MessageSquarePlus,
   ThumbsDown,
   ThumbsUp,
@@ -9,6 +14,14 @@ import {
 import { Link } from "react-router-dom";
 import { Button, DialogPanel, Select, Toast } from "./components/ui";
 import { ApiError, identity, sendFeedback, type Schema } from "./lib/session";
+
+import "./feedback.css";
+
+const commentLimit = 2000;
+const categories = [
+  ["product", "Product feedback", Lightbulb],
+  ["bug", "Bug report", Bug],
+] as const;
 
 type Rating = Schema["Rating"];
 type Vote = Rating["vote"];
@@ -122,6 +135,7 @@ function FeedbackForm({
   const [kind, setKind] =
     useState<Schema["ProductFeedback"]["kind"]>("product");
   const [reason, setReason] = useState<Reason | "">("");
+  const field = useId();
   const [comment, setComment] = useState("");
   const mutation = useMutation({
     gcTime: 0,
@@ -169,7 +183,8 @@ function FeedbackForm({
         </p>
       ) : (
         <form
-          className="stack text-ink"
+          className="feedback-form stack text-ink"
+          aria-busy={busy}
           onSubmit={(e) => {
             e.preventDefault();
             if (!busy && (rating || comment.trim())) mutation.mutate();
@@ -192,43 +207,71 @@ function FeedbackForm({
               </Select>
             </label>
           ) : (
-            <label className="grid gap-2 font-medium">
-              Feedback type
-              <Select
-                value={kind}
-                disabled={busy}
-                onChange={(e) => setKind(e.target.value as typeof kind)}
-              >
-                <option value="product">Product feedback</option>
-                <option value="bug">Bug report</option>
-              </Select>
-            </label>
+            <fieldset className="min-w-0" disabled={busy}>
+              <legend className="mb-2 font-medium">Feedback type</legend>
+              <div className="flex gap-2 flex-wrap">
+                {categories.map(([value, label, Icon]) => (
+                  <label key={value} className="feedback-pill">
+                    <input
+                      type="radio"
+                      name="kind"
+                      value={value}
+                      checked={kind === value}
+                      onChange={() => setKind(value)}
+                      className="sr-only"
+                    />
+                    {kind === value ? (
+                      <CircleCheck aria-hidden />
+                    ) : (
+                      <Icon aria-hidden />
+                    )}
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           )}
           <div>
-            <label className="grid gap-2 font-medium">
-              {rating ? "Comment (optional)" : "Comment"}
-              <textarea
-                autoComplete="off"
-                className="control py-2 h-28 resize-y font-normal"
-                maxLength={2000}
-                required={!rating}
-                disabled={busy}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                aria-describedby="feedback-privacy"
-              />
-            </label>
-            <p id="feedback-privacy" className="text-muted mt-2">
+            <div className="flex items-baseline justify-between gap-2 mb-2">
+              <label htmlFor={field} className="font-medium">
+                {rating ? "Comment (optional)" : "Comment"}
+              </label>
+              <span
+                id={field + "-count"}
+                aria-live="polite"
+                aria-atomic="true"
+                className="text-xs text-muted tabular-nums"
+              >
+                {comment.length} / {commentLimit}
+                <span className="sr-only"> characters</span>
+              </span>
+            </div>
+            <textarea
+              id={field}
+              autoComplete="off"
+              className="control block p-3 min-h-28 h-36 resize-y leading-relaxed"
+              maxLength={commentLimit}
+              required={!rating}
+              disabled={busy}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              aria-describedby={field + "-count " + field + "-privacy"}
+            />
+            <p
+              id={field + "-privacy"}
+              className="flex items-start gap-2.5 text-muted text-[13px] leading-5 mt-3"
+            >
+              <LockKeyhole aria-hidden className="mt-0.5" />
               Your company’s admins can read this comment. Leave out sensitive
               details. No documents or screenshots are attached.
             </p>
           </div>
           {mutation.isError && (
-            <p role="alert" className="text-danger">
+            <p role="alert" className="rounded-md bg-danger/5 text-danger p-3">
               We couldn’t send your feedback. Please try again.
             </p>
           )}
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 flex-wrap border-t pt-4">
             <Button
               type="button"
               variant="outline"
@@ -241,6 +284,14 @@ function FeedbackForm({
               type="submit"
               disabled={busy || (!rating && !comment.trim())}
             >
+              {busy ? (
+                <LoaderCircle
+                  className="motion-safe:animate-spin"
+                  aria-hidden
+                />
+              ) : (
+                <Send aria-hidden />
+              )}
               {busy ? "Sending…" : rating ? "Send rating" : "Submit feedback"}
             </Button>
           </div>

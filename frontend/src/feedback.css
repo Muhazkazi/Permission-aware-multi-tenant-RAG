@@ -1,0 +1,50 @@
+dialog:has(> .feedback-form) {
+  width: min(30rem, calc(100% - 2rem));
+  background-image: radial-gradient(
+    ellipse at top left,
+    var(--glow),
+    transparent 62%
+  );
+}
+
+.feedback-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.875rem;
+  min-height: 2.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--control);
+  background: var(--surface);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--fast),
+    border-color var(--fast);
+}
+.feedback-pill:hover {
+  background: var(--raised);
+}
+.feedback-pill:has(:checked) {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.feedback-pill:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.feedback-pill:has(:disabled) {
+  cursor: wait;
+}
+@media (max-width: 480px) {
+  dialog:has(> .feedback-form) {
+    padding: 1.125rem;
+  }
+  .feedback-pill {
+    flex-grow: 1;
+    padding-inline: 0.625rem;
+  }
+}

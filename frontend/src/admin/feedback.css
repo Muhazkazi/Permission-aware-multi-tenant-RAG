@@ -1,0 +1,204 @@
+.feedback-inbox > :first-child {
+  margin-bottom: 1.5rem;
+}
+.feedback-inbox > [role="alert"] {
+  padding: 1rem;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+.feedback-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "symbol heading received state"
+    "symbol preview preview actions";
+  gap: 0.25rem 1rem;
+  padding: 1rem 1.25rem;
+  align-items: center;
+  transition:
+    border-color var(--fast),
+    box-shadow var(--fast);
+}
+.feedback-item:focus-within {
+  border-color: var(--edge);
+}
+.feedback-item[data-status="new"] {
+  background:
+    linear-gradient(
+        105deg,
+        color-mix(in srgb, var(--accent) 4%, var(--surface)),
+        var(--surface) 48%
+      )
+      padding-box,
+    linear-gradient(
+        120deg,
+        color-mix(in srgb, var(--accent) 58%, var(--border)),
+        var(--border) 60%
+      )
+      border-box;
+}
+.feedback-symbol {
+  grid-area: symbol;
+  flex: none;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  width: 2.625rem;
+  height: 2.625rem;
+  border-radius: 0.875rem;
+  background: var(--glow);
+  color: var(--accent);
+}
+.feedback-symbol[data-kind="bug"] {
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+  color: var(--warning);
+}
+.feedback-heading {
+  grid-area: heading;
+  min-width: 0;
+}
+.feedback-received {
+  grid-area: received;
+  font-size: 0.75rem;
+}
+.feedback-preview {
+  grid-area: preview;
+  min-width: 0;
+  line-height: 1.55;
+}
+.feedback-actions {
+  grid-area: actions;
+  justify-self: end;
+}
+.feedback-state {
+  grid-area: state;
+  justify-self: end;
+  position: relative;
+}
+.feedback-state,
+.feedback-badge {
+  color: var(--muted);
+}
+.feedback-inbox [data-state="new"] {
+  color: var(--accent);
+}
+.feedback-inbox [data-state="resolved"] {
+  color: var(--success);
+}
+.feedback-inbox .feedback-state select,
+.feedback-badge {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, currentColor 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, currentColor 40%, var(--surface));
+}
+.feedback-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem 0.75rem;
+}
+.feedback-inbox .feedback-state select {
+  width: 8.375rem;
+  padding-inline: 2.125rem 1.875rem;
+  appearance: none;
+  cursor: pointer;
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 75%, var(--surface));
+}
+.feedback-state select:disabled {
+  cursor: wait;
+}
+.feedback-state select option {
+  color: var(--text);
+  background: var(--surface);
+}
+.feedback-state svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.feedback-state svg:first-of-type {
+  left: 0.75rem;
+}
+.feedback-state svg:last-of-type {
+  right: 0.625rem;
+}
+@container admin (width < 720px) {
+  .feedback-item {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "symbol heading state"
+      "preview preview preview"
+      "received received actions";
+    gap: 0.75rem 0.5rem;
+    padding: 1rem 1rem 0.625rem;
+  }
+  .feedback-inbox .admin-filters {
+    padding: 0.875rem;
+  }
+  .feedback-symbol {
+    width: 2.125rem;
+    height: 2.125rem;
+    border-radius: var(--radius-md);
+    align-self: center;
+  }
+  .feedback-heading h3 {
+    font-size: var(--text-sm);
+  }
+  .feedback-received time {
+    display: inline;
+    font-size: 0.75rem;
+  }
+  .feedback-received time span {
+    margin-left: 0.375rem;
+  }
+  .feedback-item > .feedback-received {
+    border-top: 1px solid var(--border);
+    margin-right: -0.5rem;
+    padding-right: 0.5rem;
+    padding-block: 0.5rem;
+    align-self: stretch;
+    align-content: center;
+  }
+  .feedback-actions {
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--border);
+    justify-self: stretch;
+    justify-content: flex-end;
+  }
+  .feedback-inbox .feedback-state select {
+    width: 7.5rem;
+    padding-inline: 1.75rem 1.25rem;
+  }
+  .feedback-state svg:first-of-type {
+    left: 0.5rem;
+  }
+  .feedback-state svg:last-of-type {
+    right: 0.375rem;
+  }
+  .feedback-inbox dialog {
+    padding: 1.125rem;
+  }
+}
+@container admin (width < 320px) {
+  .feedback-item {
+    grid-template-areas:
+      "symbol heading heading"
+      "preview preview preview"
+      "received received received"
+      "state actions actions";
+  }
+  .feedback-actions {
+    border: 0;
+    padding-top: 0;
+  }
+  .feedback-item > .feedback-received {
+    margin: 0;
+    padding-bottom: 0;
+  }
+}
