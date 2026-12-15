@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowRight, CircleAlert, LoaderCircle, Users } from "lucide-react";
 import { Button, Select } from "./components/ui";
 import { demoLogin } from "./lib/session";
 
@@ -24,13 +25,26 @@ export function DemoSignIn() {
   });
   if (!presets.data) return null;
   return (
-    <section className="stack gap-2 border-b pb-5" aria-label="Sample accounts">
-      <label htmlFor="demo-account" className="font-medium">
-        Demo account
-      </label>
+    <section
+      className="demo-picker grid gap-3 rounded-card border border-primary/25 bg-primary/5 p-3 sm:p-4"
+      aria-label="Sample accounts"
+    >
+      <div className="flex items-center justify-between gap-1 flex-wrap">
+        <label
+          htmlFor="demo-account"
+          className="inline-flex gap-2 items-center font-semibold"
+        >
+          <Users className="text-primary" aria-hidden />
+          Demo account
+        </label>
+        <p className="text-muted text-xs" id="demo-hint">
+          Use fictional data only.
+        </p>
+      </div>
       <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] gap-2">
         <Select
           id="demo-account"
+          aria-describedby="demo-hint"
           value={preset}
           onChange={(e) => {
             setPreset(e.target.value);
@@ -46,17 +60,26 @@ export function DemoSignIn() {
           ))}
         </Select>
         <Button
-          className="min-h-11 whitespace-nowrap"
+          className="min-h-11 whitespace-nowrap px-3 text-primary hover:text-primary"
           variant="outline"
           disabled={!preset || login.isPending}
           onClick={() => login.mutate(preset)}
         >
-          {login.isPending ? "Signing in…" : "Try demo"}
+          {login.isPending ? (
+            <>
+              <LoaderCircle className="motion-safe:animate-spin" aria-hidden />
+              Signing in…
+            </>
+          ) : (
+            <>
+              Try demo <ArrowRight aria-hidden />
+            </>
+          )}
         </Button>
       </div>
-      <p className="text-muted text-xs">Use fictional data only.</p>
       {login.isError && (
-        <p role="alert" className="text-danger">
+        <p role="alert" className="flex gap-2 items-start text-danger">
+          <CircleAlert className="mt-0.5" aria-hidden />
           This sample account is unavailable. Try again later.
         </p>
       )}

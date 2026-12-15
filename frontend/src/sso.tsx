@@ -1,5 +1,16 @@
 import { useState, type FormEvent } from "react";
-import { Building2, ShieldCheck } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  CircleAlert,
+  KeyRound,
+  LoaderCircle,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Panel } from "./components/layout";
 import { Button, Field } from "./components/ui";
@@ -34,9 +45,12 @@ export function CompanySignIn({
   const start = step === "start";
   const denied = step === "error";
   const restart = (
-    <Link to="/sso" onClick={() => setFailed("")}>
-      Start again
-    </Link>
+    <Button asChild size="lg">
+      <Link to="/sso" onClick={() => setFailed("")}>
+        <RefreshCw aria-hidden />
+        Start again
+      </Link>
+    </Button>
   );
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -85,8 +99,13 @@ export function CompanySignIn({
             ? "Enter your company slug and choose your work account."
             : "If you use two-factor authentication in Folio, enter your code. Otherwise, leave this field blank."
       }
-      icon={ShieldCheck}
-      footer={<Link to="/sign-in">Back to sign in</Link>}
+      icon={denied ? CircleAlert : start ? ShieldCheck : Smartphone}
+      footer={
+        <Link className="inline-flex items-center gap-2" to="/sign-in">
+          <ArrowLeft aria-hidden />
+          Back to sign in
+        </Link>
+      }
     >
       {denied ? (
         restart
@@ -101,6 +120,7 @@ export function CompanySignIn({
                 <Field
                   label="Company slug"
                   name="company"
+                  placeholder="e.g. acme"
                   icon={Building2}
                   autoComplete="organization"
                   autoCapitalize="none"
@@ -112,11 +132,14 @@ export function CompanySignIn({
                 <Field
                   label="Invitation code (optional)"
                   name="invitation"
+                  icon={Mail}
+                  placeholder="Invitation code"
                   type="password"
                   maxLength={128}
                   autoComplete="off"
                   hint="Only for new accounts. Paste the code from your invitation."
                 />
+                <div className="sign-in-divider">Work account</div>
                 <Button
                   type="submit"
                   value="google"
@@ -124,6 +147,7 @@ export function CompanySignIn({
                   variant="outline"
                 >
                   Continue with Google
+                  <ArrowRight aria-hidden />
                 </Button>
                 <Button
                   type="submit"
@@ -132,6 +156,7 @@ export function CompanySignIn({
                   variant="outline"
                 >
                   Continue with Microsoft
+                  <ArrowRight aria-hidden />
                 </Button>
               </>
             ) : (
@@ -139,16 +164,33 @@ export function CompanySignIn({
                 <Field
                   label="Authenticator or recovery code"
                   name="code"
+                  icon={KeyRound}
+                  placeholder="Enter your code if required"
                   autoComplete="one-time-code"
                   maxLength={128}
                 />
                 <Button type="submit" size="lg">
                   Continue
+                  <ArrowRight aria-hidden />
                 </Button>
               </>
             )}
           </fieldset>
-          {failed && <p role="alert">{failed}</p>}
+          {busy && (
+            <p
+              className="flex gap-2 items-center justify-center text-muted"
+              role="status"
+            >
+              <LoaderCircle aria-hidden className="motion-safe:animate-spin" />
+              Please wait…
+            </p>
+          )}
+          {failed && (
+            <p role="alert" className="flex items-start gap-2 text-danger">
+              <CircleAlert aria-hidden className="mt-0.5" />
+              {failed}
+            </p>
+          )}
           {!start && failed && restart}
         </form>
       )}

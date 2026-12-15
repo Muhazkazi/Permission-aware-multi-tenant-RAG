@@ -10,10 +10,12 @@ import {
   CheckCircle2,
   FileQuestion,
   KeyRound,
+  LifeBuoy,
   LockKeyhole,
   Mail,
   MailCheck,
   MailOpen,
+  RefreshCw,
   ShieldCheck,
   ShieldOff,
   Smartphone,
@@ -163,7 +165,6 @@ export function SignIn({ demo }: { demo?: ReactNode }) {
     );
   return (
     <Panel
-      signIn
       title="Sign in to Folio"
       description="Use your company account to continue."
       icon={ShieldCheck}
@@ -265,18 +266,22 @@ function Factor({
         title="Save recovery codes"
         description="Store these single-use codes somewhere safe. You won’t see them again. Sign in with the next code from your authenticator."
       >
-        <ul className="grid gap-2 text-sm break-all bg-bg rounded-md p-4 select-all">
+        <ul className="grid divide-y rounded-card bg-bg/70 border px-4 font-mono text-[13px] text-center break-all select-all">
           {codes.map((code) => (
-            <li key={code}>{code}</li>
+            <li className="py-2" key={code}>
+              {code}
+            </li>
           ))}
         </ul>
-        <Button onClick={onBack}>I’ve saved my codes</Button>
+        <Button size="lg" onClick={onBack}>
+          I’ve saved my codes <ArrowRight aria-hidden />
+        </Button>
       </Panel>
     );
   const busy = setting || form.formState.isSubmitting;
   return (
     <Panel
-      icon={Smartphone}
+      icon={recovery ? LifeBuoy : Smartphone}
       title={
         secret
           ? "Set up an authenticator"
@@ -302,7 +307,12 @@ function Factor({
         </button>
       }
     >
-      {secret && <p className="break-all rounded-md bg-bg p-3">{secret}</p>}
+      {secret && (
+        <div className="grid gap-2 rounded-card border bg-bg/70 p-4">
+          <span className="text-muted text-xs font-medium">Setup key</span>
+          <code className="break-all select-all text-sm">{secret}</code>
+        </div>
+      )}
       <Form
         label={secret ? "Confirm setup" : "Verify and sign in"}
         busy={busy}
@@ -336,19 +346,25 @@ function Factor({
       </Form>
       {setupError && error && <ErrorState message={error} retry={setup} />}
       {!secret && (
-        <div className="flex flex-col items-start gap-4">
+        <div className="grid border-t pt-2">
           <button
-            className="link min-h-6"
+            className="link inline-flex items-center justify-center gap-2 min-h-11"
             disabled={busy}
             onClick={() => {
               form.reset();
               setRecovery(!recovery);
             }}
           >
+            {recovery ? <Smartphone aria-hidden /> : <LifeBuoy aria-hidden />}
             {recovery ? "Use an authenticator code" : "Use a recovery code"}
           </button>
           {!recovery && (
-            <button disabled={busy} className="link min-h-6" onClick={setup}>
+            <button
+              disabled={busy}
+              className="link inline-flex items-center justify-center gap-2 min-h-11"
+              onClick={setup}
+            >
+              <Smartphone aria-hidden />
               Set up an authenticator
             </button>
           )}
@@ -371,9 +387,10 @@ export function Forgot() {
         description="If your account is eligible, you’ll receive a reset link. It expires in 20 minutes."
         footer={back}
       >
-        <button className="link self-start" onClick={() => setSent(false)}>
+        <Button variant="outline" size="lg" onClick={() => setSent(false)}>
+          <RefreshCw aria-hidden />
           Request another link
-        </button>
+        </Button>
       </Panel>
     );
   return (
@@ -437,7 +454,7 @@ export function SetPassword({
         title={invite ? "Invitation accepted" : "Password reset"}
         description="You can now sign in with your new password."
       >
-        <Button asChild>
+        <Button asChild size="lg">
           <Link to="/sign-in">
             Sign in
             <ArrowRight />
@@ -453,8 +470,10 @@ export function SetPassword({
         icon={KeyRound}
         footer={back}
       >
-        <Button asChild>
-          <Link to="/forgot-password">Request a reset link</Link>
+        <Button asChild size="lg">
+          <Link to="/forgot-password">
+            Request a reset link <ArrowRight aria-hidden />
+          </Link>
         </Button>
       </Panel>
     );
@@ -469,7 +488,17 @@ export function SetPassword({
       }
       footer={back}
     >
-      {invite && <Link to="/sso">Accept with Google or Microsoft</Link>}
+      {invite && (
+        <>
+          <Button asChild variant="outline" size="lg">
+            <Link to="/sso">
+              <KeyRound aria-hidden />
+              Accept with Google or Microsoft
+            </Link>
+          </Button>
+          <div className="sign-in-divider">or</div>
+        </>
+      )}
       <Form
         label={invite ? "Accept invitation" : "Reset password"}
         busy={isSubmitting}
@@ -506,6 +535,7 @@ export function SetPassword({
         )}
         <Field
           label="New password"
+          placeholder="Enter a new password"
           icon={LockKeyhole}
           type="password"
           autoComplete="new-password"
@@ -515,6 +545,7 @@ export function SetPassword({
         />
         <Field
           label="Confirm password"
+          placeholder="Re-enter your new password"
           icon={LockKeyhole}
           type="password"
           autoComplete="new-password"
@@ -533,13 +564,9 @@ export function Unavailable({ denied = false }: { denied?: boolean }) {
     <Panel
       icon={denied ? ShieldOff : FileQuestion}
       title={denied ? "Access denied" : "Page not found"}
-      description={
-        denied
-          ? "Your account doesn’t have access to this page. Contact your company administrator if you need access."
-          : "We couldn’t find that page. Check the address or return to your workspace."
-      }
+      description="We can’t open this page. Check the link or ask your company administrator for help."
     >
-      <Button asChild>
+      <Button asChild size="lg">
         <Link to="/">
           <ArrowLeft />
           Return to workspace

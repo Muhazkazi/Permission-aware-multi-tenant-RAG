@@ -142,7 +142,6 @@ export function Panel({
   children,
   footer,
   success = false,
-  signIn = false,
 }: {
   title: string;
   description: string;
@@ -150,36 +149,19 @@ export function Panel({
   children?: ReactNode;
   footer?: ReactNode;
   success?: boolean;
-  signIn?: boolean;
 }) {
   useTitle(title);
   return (
     <div className="min-h-dvh flex flex-col">
       <Masthead />
-      <main
-        className={
-          signIn
-            ? "sign-in flex flex-1 items-center justify-center px-4 py-6"
-            : "flex flex-1 items-center justify-center px-4 py-8 sm:pb-16"
-        }
-      >
-        {signIn && <SignInMesh />}
+      <main className="sign-in flex flex-1 items-center justify-center px-4 py-6">
+        <SignInMesh />
         <GlassPanel asChild>
           <section className="shadow-float rounded-panel border w-full max-w-[448px]">
-            <div
-              className={
-                signIn
-                  ? "stack gap-4 px-5 py-6 sm:px-9 sm:py-8"
-                  : "p-6 sm:p-8 stack gap-6"
-              }
-            >
-              <div className={signIn ? "text-center mb-1" : undefined}>
+            <div className="stack gap-4 px-5 py-6 sm:px-9 sm:py-8">
+              <div className="text-center mb-1">
                 <div
-                  className={
-                    signIn
-                      ? "folio-mark grid place-items-center size-12 mx-auto mb-3 rounded-2xl"
-                      : `mb-4 grid place-items-center size-12 rounded-card ${success ? "bg-success/10 text-success" : "bg-primary/10 text-primary"}`
-                  }
+                  className={`${success ? "bg-success/10 text-success border border-success/25" : "folio-mark"} grid place-items-center size-12 mx-auto mb-3 rounded-2xl`}
                 >
                   <Icon className="size-6" aria-hidden />
                 </div>
@@ -191,13 +173,7 @@ export function Panel({
               {children}
             </div>
             {footer && (
-              <div
-                className={
-                  signIn
-                    ? "border-t bg-bg/30 rounded-b-panel px-4 py-4 text-muted text-center"
-                    : "border-t bg-bg/60 rounded-b-card px-6 py-5 sm:px-8 text-muted"
-                }
-              >
+              <div className="border-t bg-bg/30 rounded-b-panel px-4 py-4 text-muted text-center">
                 {footer}
               </div>
             )}

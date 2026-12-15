@@ -120,7 +120,14 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Verification code").waitFor();
   await shot("two-factor");
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(page.getByLabel("Verification code")).toBeFocused();
+  await expect(page.getByText("Enter the six-digit code.")).toBeVisible();
+  await shot("two-factor-error");
   await page.getByText("Use a recovery code").click();
+  await expect(page.getByLabel("Recovery code", { exact: true })).toHaveValue(
+    "",
+  );
   await shot("recovery");
   await page.getByText("Use an authenticator code").click();
   await page.getByText("Set up an authenticator").click();
@@ -129,20 +136,36 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   await page.getByLabel("Verification code").fill("123456");
   await page.getByText("Confirm setup").click();
   await page.getByText("I’ve saved my codes").waitFor();
+  await expect(page.getByRole("listitem")).toHaveCount(8);
   await shot("codes");
+  await page.getByText("I’ve saved my codes").click();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
   await visit("/forgot-password");
   await shot("forgot");
+  await page.getByText("Send reset link").click();
+  await expect(page.getByLabel("Company slug")).toBeFocused();
+  await shot("forgot-validation");
   await page.getByLabel("Company slug").fill("acme");
   await page.getByLabel("Work email").fill("alex@example.test");
   await page.getByText("Send reset link").click();
   await page.getByText("Check your email").waitFor();
+  await expect(page.getByRole("main")).not.toContainText("alex@example.test");
   await shot("sent");
+  await page.getByRole("button", { name: "Request another link" }).click();
+  await expect(page.getByLabel("Work email")).toHaveValue("alex@example.test");
   for (const kind of ["invite", "reset"]) {
     await visit(
       kind === "invite" ? "/accept-invite" : "/auth/password-reset#example",
     );
     expect(new URL(page.url()).hash).toBe("");
     await shot(kind);
+    await page.locator('button[type="submit"]').click();
+    await expect(
+      page.getByLabel(kind === "invite" ? "Invitation code" : "New password", {
+        exact: true,
+      }),
+    ).toBeFocused();
+    await shot(kind + "-validation");
     if (kind === "invite")
       await page.getByLabel("Invitation code").fill(crypto.randomUUID());
     const password = crypto.randomUUID();
@@ -162,6 +185,20 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   ]) {
     await visit(path);
     await shot(name);
+    if (name === "404" || name === "no-access") {
+      await expect(
+        page.getByRole("link", { name: "Return to workspace" }),
+      ).toHaveAttribute("href", "/");
+      const neutral = await page.getByRole("main").innerText();
+      await visit(
+        (name === "404" ? "/unknown/private-example" : path) +
+          "?ref=private-example",
+      );
+      await expect(page.getByRole("main")).toHaveText(neutral, {
+        useInnerText: true,
+      });
+      await expect(page.getByRole("main")).not.toContainText("private-example");
+    }
     if (name === "design") {
       await shot("design-full", true);
       await page.getByRole("button", { name: "Open dialog" }).first().click();
@@ -340,5 +377,25 @@ test("gallery and WCAG AA", async ({ page, context, baseURL }, info) => {
   await page.getByLabel("Account menu").click();
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL("/sign-in");
+  // Use the isolated demo server's personas, then simulate an unavailable account.
+  await page.unroute("**/health");
+  await visit("/sign-in");
+  const picker = page.getByLabel("Demo account");
+  await expect(picker).toBeVisible();
+  const demo = page.getByRole("button", { name: "Try demo" });
+  await expect(demo).toBeDisabled();
+  await picker.selectOption("acme-employee");
+  await shot("demo-picker");
+  await page.route("**/auth/demo/login", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ preset: "acme-employee" });
+    await route.fulfill({ status: 503, json: {} });
+  });
+  await demo.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "This sample account is unavailable.",
+  );
+  await shot("demo-error");
+  await picker.selectOption("acme-hr");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   expect(problems).toEqual([]);
 });

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { expect, test, vi } from "vitest";
 import { Badge, Field, Pagination, Table, Tabs, Toast } from "@/components/ui";
-import { Forgot, SignIn, SetPassword } from "@/auth";
+import { Forgot, SignIn, SetPassword, Unavailable } from "@/auth";
 import { Answer } from "@/ask";
 
 test("Ask keeps the verified quote separate from the written claim", () => {
@@ -209,3 +209,59 @@ test("a reset link without a fragment shows the next action", () => {
     "/forgot-password",
   );
 });
+
+test.each([true, false])(
+  "unavailable pages never look up or echo the address (denied=%s)",
+  (denied) => {
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    render(
+      <MemoryRouter initialEntries={["/unlisted-example?ref=unlisted-example"]}>
+        <Unavailable denied={denied} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("main")).not.toHaveTextContent("unlisted-example");
+    expect(
+      screen.getByRole("link", { name: "Return to workspace" }),
+    ).toHaveAttribute("href", "/");
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+test.each([true, false])(
+  "mismatched passwords cannot submit the form (invite=%s)",
+  async (invite) => {
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <SetPassword invite={invite} token={invite ? undefined : "example"} />
+      </MemoryRouter>,
+    );
+    if (invite) {
+      expect(
+        screen.getByRole("link", { name: "Accept with Google or Microsoft" }),
+      ).toHaveAttribute("href", "/sso");
+      await user.type(screen.getByLabelText("Invitation code"), "example");
+    } else {
+      expect(screen.queryByLabelText("Invitation code")).toBeNull();
+    }
+    await user.type(screen.getByLabelText("New password"), crypto.randomUUID());
+    await user.type(
+      screen.getByLabelText("Confirm password"),
+      crypto.randomUUID(),
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: invite ? "Accept invitation" : "Reset password",
+      }),
+    );
+    expect(await screen.findByText("Passwords don’t match.")).toBeVisible();
+    expect(screen.getByLabelText("Confirm password")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(request).not.toHaveBeenCalled();
+  },
+);
