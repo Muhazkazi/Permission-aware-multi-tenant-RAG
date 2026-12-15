@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   KeyRound,
   Pencil,
@@ -6,15 +6,26 @@ import {
   Search,
   Trash2,
   UserPlus,
-  UserRound,
+  UserRoundX,
+  UserRoundCheck,
+  Ellipsis,
+  CircleCheck,
+  CircleOff,
+  SearchX,
   Users,
 } from "lucide-react";
-import { Button, DialogPanel, Input, Select } from "../components/ui";
+import { DropdownMenu as Menu } from "radix-ui";
+import {
+  Button,
+  DialogPanel,
+  Input,
+  Select,
+  EmptyState,
+} from "../components/ui";
 import { PageHeader } from "../components/layout";
 import { useDebounced } from "../documents/controls";
 import type { Schema } from "../lib/session";
 import {
-  AccountStatus,
   identifier,
   AdminTable,
   Results,
@@ -25,21 +36,180 @@ import {
   useReport,
 } from "./shared";
 
+import "./people.css";
+
 type Person = Schema["UserView"];
 type Role = Schema["RoleSummary"];
+
+const states = ["All", "Active", "Disabled"] as const;
+type Status = (typeof states)[number];
+const columns = ["Person", "Roles", "Status", "Last active", "Actions"];
+
+function Avatar({ email }: { email: string }) {
+  const [handle] = email.split("@");
+  const parts = handle.split(/[._+-]+/).filter(Boolean);
+  const initials =
+    parts.length > 1 ? parts[0][0] + parts[1][0] : handle.slice(0, 2);
+  return (
+    <span aria-hidden className="people-avatar">
+      {initials.toUpperCase()}
+    </span>
+  );
+}
+
+function PersonStatus({ active }: { active: boolean }) {
+  const Icon = active ? CircleCheck : CircleOff;
+  return (
+    <span
+      className={
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 border border-current/25 bg-current/8 text-xs font-semibold " +
+        (active ? "text-success" : "text-danger")
+      }
+    >
+      <Icon className="size-3.5" aria-hidden />
+      {active ? "Active" : "Disabled"}
+    </span>
+  );
+}
+
+function PeopleSkeleton() {
+  return (
+    <div role="status">
+      <span className="sr-only">Loading people</span>
+      <div aria-hidden>
+        <AdminTable
+          head={columns}
+          empty=""
+          help=""
+          rows={Array.from({ length: 4 }, (_, i) => ({
+            id: String(i),
+            cells: [
+              <div className="flex items-center gap-3">
+                <span className="skeleton size-10 rounded-full shrink-0" />
+                <div className="grid flex-1 gap-2">
+                  <span className="skeleton h-3.5 w-1/2" />
+                  <span className="skeleton h-3 w-4/5" />
+                </div>
+              </div>,
+              <div className="skeleton h-6 w-16" />,
+              <div className="skeleton h-6 w-20 rounded-full" />,
+              <div className="skeleton h-3 w-20" />,
+              <div className="skeleton size-10 ml-auto" />,
+            ],
+          }))}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PersonActions({
+  person,
+  onAction,
+}: {
+  person: Person;
+  onAction: (action: "manage" | "access", trigger: HTMLButtonElement) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const pending = useRef<"manage" | "access">(undefined);
+  const active = person.is_active;
+  const Icon = active ? UserRoundX : UserRoundCheck;
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger asChild>
+        <Button
+          ref={trigger}
+          size="icon"
+          variant="ghost"
+          className="people-trigger ml-auto flex"
+          aria-label={"Manage " + person.email}
+        >
+          <Ellipsis aria-hidden className="size-5" />
+        </Button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content
+          className="people-menu z-30 w-60 rounded-card bg-surface p-1.5 border shadow-float"
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+          onCloseAutoFocus={(event) => {
+            const action = pending.current;
+            if (!action || !trigger.current) return;
+            pending.current = undefined;
+            event.preventDefault();
+            onAction(action, trigger.current);
+          }}
+        >
+          <Menu.Label className="px-3 py-2 text-xs text-muted truncate">
+            {person.email}
+          </Menu.Label>
+          <Menu.Item
+            onSelect={() => {
+              pending.current = "manage";
+            }}
+          >
+            <KeyRound aria-hidden />
+            Manage access
+          </Menu.Item>
+          <Menu.Separator className="border-t my-1 mx-2" />
+          <Menu.Item
+            className={active ? "text-danger" : "text-success"}
+            onSelect={() => {
+              pending.current = "access";
+            }}
+          >
+            <Icon aria-hidden />
+            {active ? "Deactivate account" : "Reactivate account"}
+          </Menu.Item>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+function accessChange(p: Person) {
+  const active = p.is_active;
+  return {
+    title: active ? "Deactivate account?" : "Reactivate account?",
+    label: active ? "Deactivate" : "Reactivate",
+    danger: active,
+    description: active
+      ? p.email +
+        " will be signed out on every device and won’t be able to sign in."
+      : p.email + " will be able to sign in again.",
+    method: "PATCH" as const,
+    path: `/admin/users/${p.id}` as const,
+    body: { is_active: !active },
+    success: active ? "Account deactivated" : "Account reactivated",
+    conflict: "Keep at least one active administrator.",
+  };
+}
 
 export function People({ me }: { me: string }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [selected, select] = useState<string>();
+  const [status, setStatus] = useState<Status>("All");
+  const input = useRef<HTMLInputElement>(null);
   const term = useDebounced(search.trim());
   const people = useReport<Person[]>(
     `/admin/users?limit=${size + 1}&offset=${page * size}&search=${encodeURIComponent(term)}`,
   );
   const roles = useDirectory<Role>("/admin/roles");
-  const { open, feedback } = useAction();
+  const { open, feedback, dialogOpen } = useAction();
+  const returnTo = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (selected || dialogOpen || !returnTo.current) return;
+    // A status change can remove the triggering row from the filtered page.
+    const target = returnTo.current.isConnected
+      ? returnTo.current
+      : input.current;
+    target?.focus();
+    returnTo.current = null;
+  }, [selected, dialogOpen]);
   return (
-    <>
+    <div className="people-page">
       <PageHeader
         title="People"
         description="Invite colleagues and manage their roles and account access."
@@ -64,84 +234,157 @@ export function People({ me }: { me: string }) {
           </Button>
         }
       />
-      <div className="relative mb-5">
-        <Search className="absolute left-3 top-3.5 text-muted" />
-        <Input
-          aria-label="Search people"
-          type="search"
-          placeholder="Search by email"
-          maxLength={320}
-          className="pl-10 shadow-card"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(0);
-          }}
-        />
-      </div>
-      <Results query={roles}>
-        {(all) => (
-          <Results query={people}>
-            {(items) => {
-              const person = items.find((p) => p.id === selected);
-              return (
-                <>
-                  <AdminTable
-                    head={["Person", "Roles", "Status", "Access"]}
-                    empty="No matching people"
-                    help="Try a different email or invite someone to join."
-                    rows={items.slice(0, size).map((p) => ({
-                      id: p.id,
-                      expand: identifier(0, "User ID", p.id),
-                      cells: [
-                        <span className="flex gap-2.5 items-center font-semibold text-ink">
-                          <span className="admin-icon">
-                            <UserRound aria-hidden />
-                          </span>
-                          <span>
-                            {p.email}
-                            {p.id === me && (
-                              <span className="ml-2 rounded-full bg-primary/10 text-primary px-2 py-1 text-xs">
-                                You
-                              </span>
-                            )}
-                          </span>
-                        </span>,
-                        <RoleChips
-                          roles={all.filter((r) => p.role_ids.includes(r.id))}
-                        />,
-                        <AccountStatus active={p.is_active} />,
-                        <button
-                          className="admin-link"
-                          aria-label={"Manage " + p.email}
-                          onClick={() => select(p.id)}
-                        >
-                          Manage
-                        </button>,
-                      ],
-                    }))}
-                  />
-                  <Stepper
-                    page={page}
-                    setPage={setPage}
-                    next={items.length > size}
-                  />
-                  {person && (
-                    <ManagePerson
-                      person={person}
-                      me={me}
-                      roles={all}
-                      close={() => select(undefined)}
-                    />
-                  )}
-                </>
-              );
+      <div className="people-toolbar mb-5 grid items-center gap-3 @[680px]/admin:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="relative">
+          <Search
+            aria-hidden
+            className="absolute left-3.5 top-3 size-5 text-muted pointer-events-none"
+          />
+          <Input
+            ref={input}
+            aria-label="Search people"
+            type="search"
+            placeholder="Search by email"
+            maxLength={320}
+            className="pl-11 shadow-card"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(0);
             }}
-          </Results>
-        )}
-      </Results>
+          />
+        </div>
+        <fieldset className="people-filters">
+          <legend className="sr-only">Account status on this page</legend>
+          {states.map((state) => (
+            <label key={state}>
+              <input
+                className="sr-only"
+                type="radio"
+                name="people-status"
+                value={state}
+                checked={status === state}
+                onChange={() => setStatus(state)}
+              />
+              {state}
+            </label>
+          ))}
+        </fieldset>
+      </div>
+      <div className="people-list">
+        <Results query={roles} loading={<PeopleSkeleton />}>
+          {(all) => (
+            <Results query={people} loading={<PeopleSkeleton />}>
+              {(items) => {
+                const person = items.find((p) => p.id === selected);
+                // The API pages by email only. The extra item is a pagination sentinel.
+                const visible = items
+                  .slice(0, size)
+                  .filter(
+                    (p) =>
+                      status === "All" || p.is_active === (status === "Active"),
+                  );
+                const paged = page > 0 || items.length > size;
+                return (
+                  <>
+                    {paged && (
+                      <p className="mb-3 text-muted text-xs">
+                        Status filters apply to this page. Search by email
+                        across all pages.
+                      </p>
+                    )}
+                    {visible.length ? (
+                      <AdminTable
+                        head={columns}
+                        empty="No people match your search"
+                        help="Try another email or status."
+                        rows={visible.map((p) => ({
+                          id: p.id,
+                          expand: identifier(0, "User ID", p.id),
+                          cells: [
+                            <span className="flex min-w-0 gap-3 items-center text-ink">
+                              <Avatar email={p.email} />
+                              <span className="grid min-w-0 text-left gap-0.5">
+                                <span className="font-semibold wrap-anywhere">
+                                  {p.email.split("@")[0]}
+                                  {p.id === me && (
+                                    <span className="ml-2 rounded-full bg-primary/10 text-primary px-2 py-0.5 text-xs">
+                                      You
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="text-muted text-[13px] font-normal wrap-anywhere">
+                                  {p.email}
+                                </span>
+                              </span>
+                            </span>,
+                            <RoleChips
+                              roles={all.filter((r) =>
+                                p.role_ids.includes(r.id),
+                              )}
+                            />,
+                            <PersonStatus active={p.is_active} />,
+                            <span className="text-muted text-[13px]">
+                              Not available
+                            </span>,
+                            <PersonActions
+                              person={p}
+                              onAction={(action, trigger) => {
+                                returnTo.current = trigger;
+                                if (action === "manage") select(p.id);
+                                else open(accessChange(p));
+                              }}
+                            />,
+                          ],
+                        }))}
+                      />
+                    ) : (
+                      <div className="floating-card admin-empty">
+                        <EmptyState
+                          title="No people match your search"
+                          icon={SearchX}
+                        >
+                          <p className="text-muted">
+                            {paged
+                              ? "Try another page, email or status."
+                              : "Try another email or account status."}
+                          </p>
+                          <Button
+                            variant="outline"
+                            onClick={() => {
+                              setSearch("");
+                              setStatus("All");
+                              setPage(0);
+                              input.current?.focus();
+                            }}
+                          >
+                            Clear filters
+                          </Button>
+                        </EmptyState>
+                      </div>
+                    )}
+                    <Stepper
+                      page={page}
+                      setPage={setPage}
+                      next={items.length > size}
+                    />
+                    {person && (
+                      <ManagePerson
+                        person={person}
+                        me={me}
+                        roles={all}
+                        close={() => select(undefined)}
+                      />
+                    )}
+                  </>
+                );
+              }}
+            </Results>
+          )}
+        </Results>
+      </div>
       {feedback}
-    </>
+    </div>
   );
 }
 
@@ -191,14 +434,12 @@ function ManagePerson({
     });
   return (
     <DialogPanel title="Manage access" drawer="right" onDismiss={close}>
-      <div className="stack">
+      <div className="stack people-drawer">
         <div className="floating-card flex gap-3 items-center p-4">
-          <span className="admin-icon">
-            <UserRound aria-hidden />
-          </span>
+          <Avatar email={p.email} />
           <div className="grid gap-1 justify-items-start">
             <h3 className="wrap-anywhere">{p.email}</h3>
-            <AccountStatus active={active} />
+            <PersonStatus active={active} />
           </div>
         </div>
         <section className="floating-card p-4 grid gap-3">
@@ -210,7 +451,7 @@ function ManagePerson({
               <span className="mr-auto break-all">{r.name}</span>
               <Button
                 variant="ghost"
-                className="hover:bg-danger/5 hover:text-danger"
+                className="text-danger hover:bg-danger/5 hover:text-danger"
                 aria-label={"Remove " + r.name}
                 onClick={() => membership(r, false)}
               >
@@ -247,7 +488,7 @@ function ManagePerson({
             )
           )}
         </section>
-        <section className="grid gap-3 justify-items-start px-1">
+        <section className="grid gap-3 justify-items-start border-t pt-4 px-1">
           <h3>Account access</h3>
           <p className="text-muted">
             {active
@@ -259,23 +500,13 @@ function ManagePerson({
             className={
               active ? "text-danger border-danger/80 hover:bg-danger/5" : ""
             }
-            onClick={() =>
-              open({
-                title: active ? "Deactivate account?" : "Reactivate account?",
-                label: active ? "Deactivate" : "Reactivate",
-                danger: active,
-                description: active
-                  ? p.email +
-                    " will be signed out on every device and won’t be able to sign in."
-                  : p.email + " will be able to sign in again.",
-                method: "PATCH",
-                path: `/admin/users/${p.id}`,
-                body: { is_active: !active },
-                success: active ? "Account deactivated" : "Account reactivated",
-                conflict: "Keep at least one active administrator.",
-              })
-            }
+            onClick={() => open(accessChange(p))}
           >
+            {active ? (
+              <UserRoundX aria-hidden />
+            ) : (
+              <UserRoundCheck aria-hidden />
+            )}
             {active ? "Deactivate account" : "Reactivate account"}
           </Button>
         </section>

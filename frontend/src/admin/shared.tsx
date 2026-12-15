@@ -57,9 +57,11 @@ export function useDirectory<T>(path: "/admin/roles" | "/admin/documents") {
 
 export function Results<T>({
   query,
+  loading,
   children,
 }: {
   query: UseQueryResult<T>;
+  loading?: ReactNode;
   children: (data: T) => ReactNode;
 }) {
   if (query.isError)
@@ -75,9 +77,11 @@ export function Results<T>({
     );
   if (query.isPending)
     return (
-      <FloatingCard className="p-5">
-        <Skeleton label="Loading records" />
-      </FloatingCard>
+      loading ?? (
+        <FloatingCard className="p-5">
+          <Skeleton label="Loading records" />
+        </FloatingCard>
+      )
     );
   return children(query.data);
 }
@@ -266,6 +270,7 @@ export function useAction() {
   }, [message]);
   return {
     open,
+    dialogOpen: !!task,
     feedback: (
       <>
         {task && (
@@ -316,6 +321,7 @@ function ActionForm({
     <DialogPanel title={task.title} busy={busy} onDismiss={() => close(false)}>
       <form
         className="stack admin-action"
+        data-danger={task.danger || undefined}
         onSubmit={(e) => {
           e.preventDefault();
           if (!busy) mutation.mutate();

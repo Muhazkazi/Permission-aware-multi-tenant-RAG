@@ -141,22 +141,75 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
     "Latest " + events.items.length + " events",
   );
   await shot("overview");
+  // Hold the first page while we check loading, then exercise a retry against the real API.
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/admin/users?**", async (route) => {
+    await ready;
+    await route.fulfill({ status: 503, json: {} });
+  });
   await visit(page, "People");
-  await button(page, "Manage employee@example.test").waitFor();
+  await expect(page.getByText("Loading people")).toBeAttached();
+  await shot("people-loading");
+  release();
+  await expect(page.getByRole("alert")).toContainText(
+    "We couldn’t load these records.",
+  );
+  await shot("people-error");
+  await page.unroute("**/admin/users?**");
+  await button(page, "Try again").click();
+  const employee = button(page, "Manage employee@example.test");
+  await employee.waitFor();
   await shot("people");
-  const employeeId = button(page, "User ID for employee@example.test");
+  const all = page.getByRole("radio", { name: "All", exact: true });
+  await expect(all).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Invited" })).toHaveCount(0);
+  await all.press("ArrowRight");
+  await expect(
+    page.getByRole("radio", { name: "Active", exact: true }),
+  ).toBeChecked();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByText("No people match your search")).toBeVisible();
+  await shot("people-empty");
+  await button(page, "Clear filters").click();
+  await expect(page.getByLabel("Search people")).toBeFocused();
+  await expect(all).toBeChecked();
+  const employeeId = page.getByRole("button", {
+    name: /User ID for .*employee@example\.test/,
+  });
   await employeeId.click();
   await expect(page.getByText("User ID", { exact: true })).toBeVisible();
   await employeeId.click();
   await button(page, "Invite person").click();
   await shot("invite");
   await page.keyboard.press("Escape");
-  await button(page, "Manage employee@example.test").click();
+  await employee.press("Enter");
+  const manage = page.getByRole("menuitem", { name: "Manage access" });
+  await expect(manage).toBeFocused();
+  await shot("people-menu");
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("menuitem", { name: "Deactivate account" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(employee).toBeFocused();
+  await employee.click();
+  await manage.click();
+  await expect(
+    dialog.getByRole("heading", { name: "Manage access" }),
+  ).toBeVisible();
   await shot("manage");
   await button(page, "Deactivate account").click();
   await shot("confirm");
   await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "Deactivate account?" }),
+  ).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(employee).toBeFocused();
   await visit(page, "Roles");
   await button(page, "Details for hr").waitFor();
   await shot("roles");
@@ -301,7 +354,8 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   await expect(page.getByText("Invitation sent")).toBeVisible();
   await page.getByLabel("Search people").fill("employee");
   await expect(button(page, "Manage hr@example.test")).toHaveCount(0);
-  await button(page, "Manage employee@example.test").click();
+  await employee.click();
+  await manage.click();
   await page.getByLabel("Role to assign").selectOption({ label: "support" });
   await button(page, "Assign").click();
   await confirm("Assign role");
@@ -310,10 +364,34 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   await expect(button(page, "Remove support")).toHaveCount(0);
   await button(page, "Deactivate account").click();
   await confirm("Deactivate");
+  await expect(button(page, "Reactivate account")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Invitation sent")).toBeHidden();
+  await page
+    .getByText("Account deactivated", { exact: true })
+    .waitFor({ state: "hidden" });
+  await page
+    .getByRole("group", { name: "Account status on this page" })
+    .getByText("Disabled", { exact: true })
+    .click();
+  await expect(page.getByRole("radio", { name: "Disabled" })).toBeChecked();
+  await expect(
+    page.getByRole("table").getByText("Disabled", { exact: true }),
+  ).toBeVisible();
+  await shot("people-disabled");
+  await employee.click();
+  await page.getByRole("menuitem", { name: "Reactivate account" }).click();
+  await expect(
+    dialog.getByText("employee@example.test will be able to sign in again."),
+  ).toBeVisible();
+  await button(page, "Cancel").click();
+  await employee.click();
+  await manage.click();
   await button(page, "Reactivate account").click();
   await confirm("Reactivate");
   await expect(button(page, "Deactivate account")).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Search people")).toBeFocused();
   await visit(page, "Roles");
   await button(page, "Delete support").click();
   await confirm("Delete role");
