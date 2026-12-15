@@ -1,6 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
+  ArrowRight,
+  Files,
+  FileText,
   KeyRound,
+  LockKeyhole,
+  ShieldCheck,
+  UserRound,
   Pencil,
   Plus,
   Search,
@@ -16,6 +22,9 @@ import {
 } from "lucide-react";
 import { DropdownMenu as Menu } from "radix-ui";
 import {
+  BentoGrid,
+  FloatingCard,
+  Skeleton,
   Button,
   DialogPanel,
   Input,
@@ -37,6 +46,7 @@ import {
 } from "./shared";
 
 import "./people.css";
+import "./roles.css";
 
 type Person = Schema["UserView"];
 type Role = Schema["RoleSummary"];
@@ -516,8 +526,159 @@ function ManagePerson({
   );
 }
 
+function RoleIdentity({
+  role,
+  heading: Heading = "h2",
+}: {
+  role: Role;
+  heading?: "h2" | "h3";
+}) {
+  const reserved = role.name === "admin";
+  const Icon = reserved ? ShieldCheck : KeyRound;
+  return (
+    <div className="flex items-center gap-3">
+      <span className="role-symbol">
+        <Icon aria-hidden className="size-5" />
+      </span>
+      <div className="min-w-0">
+        <Heading className="text-xl wrap-anywhere">{role.name}</Heading>
+        <span className="flex items-center gap-1 text-xs font-medium text-muted mt-1">
+          {reserved && <LockKeyhole aria-hidden className="size-3" />}
+          {reserved ? "Reserved role" : "Editable role"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function RoleCard({
+  role,
+  details,
+  rename,
+  remove,
+}: {
+  role: Role;
+  details: () => void;
+  rename: () => void;
+  remove: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const panel = useId();
+  return (
+    <FloatingCard
+      asChild
+      className="role-card"
+      data-reserved={role.name === "admin" || undefined}
+    >
+      <article aria-label={role.name}>
+        <RoleIdentity role={role} />
+        <dl className="role-metrics">
+          <div>
+            <dt>
+              <Users aria-hidden />
+              Members
+            </dt>
+            <dd>{role.members}</dd>
+          </div>
+          <div>
+            <dt>
+              <Files aria-hidden />
+              Document grants
+            </dt>
+            <dd>{role.grants}</dd>
+          </div>
+        </dl>
+        <div className="flex items-center gap-1 border-t pt-2">
+          <button
+            type="button"
+            className="role-open mr-auto inline-flex items-center gap-2 min-h-10 font-semibold text-primary"
+            aria-haspopup="dialog"
+            aria-label={"Details for " + role.name}
+            onClick={details}
+          >
+            Details <ArrowRight aria-hidden />
+          </button>
+          <Button
+            size="icon"
+            variant="ghost"
+            title="Role ID"
+            aria-label={"Role ID for " + role.name}
+            aria-controls={panel}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <span className="rounded border border-current/60 px-1 text-xs font-semibold">
+              ID
+            </span>
+          </Button>
+          {role.name !== "admin" && (
+            <>
+              <Button
+                size="icon"
+                variant="ghost"
+                title="Rename role"
+                aria-label={"Rename " + role.name}
+                onClick={rename}
+              >
+                <Pencil aria-hidden />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="text-danger hover:bg-danger/5 hover:text-danger"
+                title="Delete role"
+                aria-label={"Delete " + role.name}
+                onClick={remove}
+              >
+                <Trash2 aria-hidden />
+              </Button>
+            </>
+          )}
+        </div>
+        <div
+          id={panel}
+          hidden={!expanded}
+          className="mt-2 rounded-md bg-raised p-3 wrap-anywhere"
+        >
+          {expanded && identifier(0, "Role ID", role.id).content}
+        </div>
+      </article>
+    </FloatingCard>
+  );
+}
+
+function LoadingRoles() {
+  return (
+    <BentoGrid role="status" className="roles-grid">
+      <span className="sr-only">Loading roles</span>
+      {[0, 1, 2].map((key) => (
+        <FloatingCard key={key} aria-hidden className="grid gap-5 p-5">
+          <div className="flex items-center gap-3">
+            <div className="skeleton size-11 rounded-md" />
+            <div className="skeleton h-4 w-2/5" />
+          </div>
+          <div className="skeleton h-16" />
+          <div className="skeleton w-1/3 h-5" />
+        </FloatingCard>
+      ))}
+    </BentoGrid>
+  );
+}
+
+function deletionEffect({ name, members, grants }: Role) {
+  const effect = `This permanently removes the role “${name}”.`;
+  if (!members && !grants)
+    return effect + " It has no members or document grants.";
+  const assignments = [
+    members && `${members} ${members === 1 ? "member" : "members"}`,
+    grants && `${grants} document ${grants === 1 ? "grant" : "grants"}`,
+  ].filter(Boolean);
+  return effect + " First remove " + assignments.join(" and ") + ".";
+}
+
 export function Roles() {
   const [search, setSearch] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const term = search.trim().toLowerCase();
   const roles = useDirectory<Role>("/admin/roles");
   const [selected, select] = useState<Role>();
@@ -529,120 +690,101 @@ export function Roles() {
       field: "name",
       initial: r?.name,
       description: r
-        ? "All existing members and grants will keep this role."
+        ? "Only the name changes. Members and document grants stay the same."
         : "Create a role, then assign it from People and grant access from Documents.",
       path: r ? `/admin/roles/${r.id}` : "/admin/roles",
       method: r ? "PATCH" : "POST",
       success: r ? "Role renamed" : "Role created",
       conflict: "Choose a role name that isn’t already in use.",
     });
+  const remove = (r: Role) =>
+    open({
+      title: "Delete role?",
+      label: "Delete role",
+      description: deletionEffect(r),
+      method: "DELETE",
+      path: `/admin/roles/${r.id}`,
+      danger: true,
+      success: "Role deleted",
+      conflict:
+        "Remove all members and document grants before deleting this role.",
+    });
   return (
-    <>
+    <div className="roles-page">
       <PageHeader
         title="Roles"
-        description="Review role members and document grants."
+        description="Select a role to review its members and document access."
         action={
           <Button onClick={() => edit()}>
-            <Plus />
+            <Plus aria-hidden />
             Create role
           </Button>
         }
       />
       <div className="relative mb-5">
-        <Search aria-hidden className="absolute left-3 top-3.5 text-muted" />
+        <Search
+          aria-hidden
+          className="absolute left-3.5 top-3 size-5 text-muted pointer-events-none"
+        />
         <Input
+          ref={input}
           aria-label="Search roles"
           type="search"
           placeholder="Search by role name"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="pl-10 shadow-card"
+          className="pl-11 shadow-card"
         />
       </div>
-      <Results query={roles}>
-        {(items) => (
-          <AdminTable
-            head={["Role", "Members", "Document grants", "Actions"]}
-            shortLabels={{ "Document grants": "Grants" }}
-            rows={items
-              .filter((r) => r.name.toLowerCase().includes(term))
-              .map((r) => ({
-                id: r.id,
-                expand: identifier(0, "Role ID", r.id),
-                cells: [
-                  <span className="font-semibold text-ink flex gap-2.5 items-center">
-                    <span className="admin-icon">
-                      <KeyRound aria-hidden />
-                    </span>
-                    {r.name}
-                  </span>,
-                  r.members,
-                  r.grants,
-                  <div className="flex gap-2 items-center flex-wrap">
-                    <button
-                      className="admin-link"
-                      aria-label={"Details for " + r.name}
-                      onClick={() => select(r)}
-                    >
-                      Details
-                    </button>
-                    {r.name === "admin" ? (
-                      <span className="admin-chip">Reserved</span>
-                    ) : (
-                      <>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          title="Rename role"
-                          aria-label={"Rename " + r.name}
-                          onClick={() => edit(r)}
-                        >
-                          <Pencil />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="hover:bg-danger/5 hover:text-danger"
-                          title="Delete role"
-                          aria-label={"Delete " + r.name}
-                          onClick={() =>
-                            open({
-                              title: "Delete role?",
-                              label: "Delete role",
-                              description:
-                                "This permanently removes the role “" +
-                                r.name +
-                                "”. Only roles without members or grants can be deleted.",
-                              method: "DELETE",
-                              path: `/admin/roles/${r.id}`,
-                              danger: true,
-                              success: "Role deleted",
-                              conflict:
-                                "Remove all members and document grants before deleting this role.",
-                            })
-                          }
-                        >
-                          <Trash2 />
-                        </Button>
-                      </>
-                    )}
-                  </div>,
-                ],
-              }))}
-            empty={term ? "No matching roles" : "No roles yet"}
-            help={
-              term
-                ? "Try another role name or clear your search."
-                : "Create a role to group people with the same access."
-            }
-          />
-        )}
+      <Results query={roles} loading={<LoadingRoles />}>
+        {(items) => {
+          const matches = items.filter((r) =>
+            r.name.toLowerCase().includes(term),
+          );
+          return matches.length ? (
+            <BentoGrid className="roles-grid">
+              {matches.map((r) => (
+                <RoleCard
+                  key={r.id}
+                  role={r}
+                  details={() => select(r)}
+                  rename={() => edit(r)}
+                  remove={() => remove(r)}
+                />
+              ))}
+            </BentoGrid>
+          ) : (
+            <FloatingCard className="admin-empty">
+              <EmptyState
+                icon={term ? SearchX : KeyRound}
+                title={term ? "No matching roles" : "No roles yet"}
+              >
+                <p className="text-muted">
+                  {term
+                    ? "Try another role name or clear your search."
+                    : "Create a role to group people with the same access."}
+                </p>
+                {term && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearch("");
+                      input.current?.focus();
+                    }}
+                  >
+                    Clear search
+                  </Button>
+                )}
+              </EmptyState>
+            </FloatingCard>
+          );
+        }}
       </Results>
       {selected && (
         <RoleDetails role={selected} close={() => select(undefined)} />
       )}
       {feedback}
-    </>
+    </div>
   );
 }
 
@@ -650,40 +792,61 @@ function RoleDetails({ role, close }: { role: Role; close: () => void }) {
   const query = useReport<Schema["RoleDetails"]>(`/admin/roles/${role.id}`);
   return (
     <DialogPanel title="Role details" drawer="right" onDismiss={close}>
-      <div className="floating-card flex gap-3 items-center mb-6 p-4">
-        <span className="admin-icon">
-          <KeyRound aria-hidden />
-        </span>
-        <h3 className="break-all">{role.name}</h3>
-      </div>
-      <Results query={query}>
-        {(data) => (
-          <div className="stack [overflow-wrap:anywhere]">
-            <h3 className="flex items-center gap-2 border-t pt-5">
-              <Users />
-              Members ({data.members.length})
-            </h3>
-            {data.members.length ? (
-              <ul className="floating-card divide-y px-4 [&_li]:py-3">
-                {data.members.map((m) => (
-                  <li key={m}>{m}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-muted">Assign this role from People.</p>
-            )}
-            <h3 className="border-t pt-5">
-              Document grants ({data.grants.length})
-            </h3>
-            {data.grants.length ? (
-              <ul className="floating-card divide-y px-4 [&_li]:py-3">
-                {data.grants.map((g) => (
-                  <li key={g.document_id}>{g.name}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-muted">Grant read access from Documents.</p>
-            )}
+      <FloatingCard
+        className="mb-6 p-4"
+        data-reserved={role.name === "admin" || undefined}
+      >
+        <RoleIdentity role={role} heading="h3" />
+      </FloatingCard>
+      <Results
+        query={query}
+        loading={<Skeleton label="Loading role details" />}
+      >
+        {({ members, grants }) => (
+          <div className="grid gap-6 wrap-anywhere">
+            <section>
+              <h3 className="flex items-center gap-2 mb-3">
+                <Users aria-hidden /> Members ({members.length})
+              </h3>
+              {members.length ? (
+                <ul className="role-rows">
+                  {members.map((email) => (
+                    <li key={email}>
+                      <UserRound aria-hidden className="text-muted" />
+                      {email}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="role-hint">
+                  <Users aria-hidden />
+                  No members yet. Assign this role from People.
+                </p>
+              )}
+            </section>
+            <section>
+              <h3 className="flex items-center gap-2 mb-3">
+                <Files aria-hidden /> Document grants ({grants.length})
+              </h3>
+              {grants.length ? (
+                <ul className="role-rows">
+                  {grants.map((g) => (
+                    <li key={g.document_id}>
+                      <FileText aria-hidden className="text-muted" />
+                      <span>{g.name}</span>
+                      <span className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-1 font-medium text-xs text-success bg-success/10">
+                        <CircleCheck aria-hidden className="size-3.5" /> Read
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="role-hint">
+                  <LockKeyhole aria-hidden />
+                  No document grants. Grant read access from Documents.
+                </p>
+              )}
+            </section>
           </div>
         )}
       </Results>

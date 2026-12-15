@@ -212,6 +212,11 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   await expect(employee).toBeFocused();
   await visit(page, "Roles");
   await button(page, "Details for hr").waitFor();
+  await expect(page.getByRole("article", { name: "admin" })).toContainText(
+    "Reserved role",
+  );
+  await expect(button(page, "Rename admin")).toHaveCount(0);
+  await expect(button(page, "Delete admin")).toHaveCount(0);
   await shot("roles");
   const search = page.getByLabel("Search roles");
   await search.fill("HR");
@@ -221,12 +226,29 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   await expect(page.getByText("Role ID", { exact: true })).toBeVisible();
   await shot("role-filter");
   await button(page, "Role ID for hr").click();
-  await search.clear();
+  await search.fill("missing role");
+  await expect(page.getByText("No matching roles")).toBeVisible();
+  await shot("roles-empty");
+  await button(page, "Clear search").click();
+  await expect(search).toBeFocused();
   await expect(button(page, "Details for admin")).toBeVisible();
-  await button(page, "Details for hr").click();
+  const hr = button(page, "Details for hr");
+  await hr.press("Enter");
   await dialog.getByText("Leave policy.txt").waitFor();
+  await expect(dialog.getByText("hr@example.test")).toBeVisible();
+  await expect(
+    dialog.getByRole("listitem").filter({ hasText: "Leave policy.txt" }),
+  ).toContainText("Read");
   await shot("role-details");
   await page.keyboard.press("Escape");
+  await expect(hr).toBeFocused();
+  await button(page, "Delete hr").click();
+  await expect(dialog).toContainText(
+    "First remove 1 member and 1 document grant.",
+  );
+  await shot("role-in-use");
+  await button(page, "Cancel").click();
+  await expect(hr).toBeVisible();
   await visit(page, "Document activity");
   await page.getByLabel("Document", { exact: true }).waitFor();
   await shot("choose");
@@ -331,7 +353,27 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   await shot("policy");
   await page.keyboard.press("Escape");
 
+  // Delay just the role list, then exercise retry against the isolated API.
+  let finishLoading!: () => void;
+  const pendingRoles = new Promise<void>((resolve) => {
+    finishLoading = resolve;
+  });
+  const listPath = "**/admin/roles?**";
+  await page.route(listPath, async (route) => {
+    await pendingRoles;
+    await route.fulfill({ status: 503, json: {} });
+  });
   await visit(page, "Roles");
+  await expect(page.getByText("Loading roles")).toBeAttached();
+  await shot("roles-loading");
+  finishLoading();
+  await expect(page.getByRole("alert")).toContainText(
+    "We couldn’t load these records.",
+  );
+  await shot("roles-error");
+  await page.unroute(listPath);
+  await button(page, "Try again").click();
+  await expect(hr).toBeVisible();
   const confirm = (name: string) =>
     page
       .getByRole("dialog")
@@ -342,8 +384,16 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   await page.getByLabel("Role name").fill("operations");
   await shot("create");
   await confirm("Create role");
+  await expect(page.getByText("Role created")).toBeVisible();
+  await button(page, "Dismiss").click();
+  await button(page, "Details for operations").click();
+  await expect(dialog.getByText(/No members yet/)).toBeVisible();
+  await expect(dialog.getByText(/No document grants/)).toBeVisible();
+  await shot("role-unused");
+  await page.keyboard.press("Escape");
   await button(page, "Rename operations").click();
   await page.getByLabel("Role name").fill("support");
+  await shot("role-rename");
   await confirm("Save name");
   await expect(button(page, "Details for support")).toBeVisible();
 
@@ -394,6 +444,10 @@ test("Administration gallery and WCAG AA", async ({ page }, info) => {
   await expect(page.getByLabel("Search people")).toBeFocused();
   await visit(page, "Roles");
   await button(page, "Delete support").click();
+  await expect(dialog).toContainText(
+    "This permanently removes the role “support”. It has no members or document grants.",
+  );
+  await shot("role-delete");
   await confirm("Delete role");
   await expect(page.getByText("Role deleted")).toBeVisible();
   await visit(page, "Security");
